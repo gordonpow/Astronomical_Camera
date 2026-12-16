@@ -16,10 +16,13 @@
 
 ### 已發布
 
+- v0.3.0（commit `36079c1`、`c1de3df`、`f4c9dfa`，tag `v0.3.0`）：預覽方向修正、分段錄影、片段預覽、偵測門檻、YOLO 複查、AGPL-3.0。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.0
 - v0.2.0（commit `f289eb5`、`d911b48`，tag `v0.2.0`）：影片匯入偵測、相機專業模式、APP 內自動更新；正式金鑰簽章。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.2.0
 - **v0.1.0 預覽版**（2026-12-16，commit `1678722`）：下方所列全部功能。GitHub Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.1.0（附 debug APK，標為 pre-release）。
 
 ### 已實作未 commit
+
+（無；以下為 v0.3.0 包含的內容）
 
 - **相機預覽方向修正**（2026-12-16）：實機發現彩色預覽轉了兩次 90°（相機服務已依感光元件方向轉正緩衝），`CameraPreview.kt` 改為只補償顯示旋轉。
 - **分段錄影存檔與片段頁預覽**（2026-12-16，`docs/work/segment-recording/`）：偵測中持續錄 1 分鐘（1～10 可調）分段到 APP 私有資料夾，最多保留 3 段；即時偵測到流星時從分段剪出前後 X 秒（上限 30 秒），跨段自動接續；記憶體環形緩衝移除。片段頁點片段可在 APP 內循環預覽。
@@ -126,3 +129,5 @@
 - **使用者決定把 YOLO 放進 APP，並接受 AGPL-3.0 授權**（MetDetPy 的 YOLO 權重可能衍生自 YOLOv5）。第 1 步由 Sonnet 子代理在 Python 忠實重現 MetDetPy recheck 並轉 TFLite 驗證；之後與自訓分類器比較再整合。待辦：repo 加 LICENSE（AGPL-3.0）與 README 授權說明。
 - **自訓分類器結果（不採用）**：MobileNetV3Small 以 NightSkyUCP 訓練 55 分鐘（3.75 MB）。資料集 test 召回 86%／誤報 9.8%（門檻 0.4），但實拍泛化差：westhavelland 2 顆真流星 ≤0.14、火球 0.06、移動鏡頭 polaris 誤報 28 筆（最高 0.95）。推測資料集為固定攝影機 360p，與手機實拍差異大。訓練程式保留在 `tools/ml/train_nightsky.py`；模型不放進 APP。
 - **使用者指示依規格實作 YOLO 複查 T-1～T-5**（Sonnet 子代理）：完成；建置通過、226 個單元測試 0 失敗、lint 0 Error；儀器測試待模擬器執行。
+- **使用者同意發布 v0.3.0**：三個 commit 推到 `main`；建立 v0.3.0 正式版（Latest），附 `MeteorCam-v0.3.0.apk`（165 MB，`CN=MeteorCam` 簽章，GitHub digest 與本機 SHA-256 一致），`releases/latest` 已可取得，v0.2.0 的自動更新應會提示。
+
