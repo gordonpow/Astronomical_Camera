@@ -16,9 +16,12 @@
 
 ### 已發布
 
+- v0.2.0（commit `f289eb5`、`d911b48`，tag `v0.2.0`）：影片匯入偵測、相機專業模式、APP 內自動更新；正式金鑰簽章。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.2.0
 - **v0.1.0 預覽版**（2026-12-16，commit `1678722`）：下方所列全部功能。GitHub Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.1.0（附 debug APK，標為 pre-release）。
 
 ### 已實作未 commit
+
+（無；以下為 v0.2.0 包含的內容）
 
 - **匯入影片偵測流星並匯出片段**（2026-12-16，`docs/work/video-import/`）：新增「影片」分頁，可選多部影片依序分析，列出候選事件（AI 判為流星的預設勾選），勾選後不重新編碼直接剪成含前後緩衝的 MP4，存進片段庫並標示來源影片。建置通過、118 個單元測試 0 失敗、lint 0 Error；尚未在實機測試、未做 diff 審查、儀器測試只編譯未執行。
 
@@ -47,7 +50,6 @@
   - 驗證：99 個單元測試、8 個 androidTest 通過，lint 0 error。
 ### 待辦
 
-- 發布 v0.2.0 正式版（release 金鑰簽章），讓自動更新可運作；已安裝 v0.1.0（debug 簽章）的手機需先解除安裝。
 - 實機測試：三串流彩色預覽、60 fps、HDR、手動白平衡色溫、夜空最佳化、影片匯入、自動更新。
 
 - 實機測試（AC-1～3、9～13），尤其是夜空實拍的誤判率
@@ -107,4 +109,4 @@
 - **使用者確認相機專業模式驗收條件**：規格經 Sonnet 子代理審查（採用 10 項，不採用「UI 不可見時不建預覽串流」，因預覽只在畫面接上時才列入請求目標），交由 Sonnet 子代理實作 T-1～T-3。
 - **使用者詢問可否刪除「訓練資料」頁、是否能匯集用戶資料訓練 AI**：使用者決定不收集用戶資料；訓練資料頁將移到開發者模式。
 - **使用者要求 APP 內自動更新**：決定開啟時檢查、前景每分鐘檢查、只用正式版、建立正式 release 金鑰。已把 GitHub v0.1.0 改為正式版（Latest）。release 金鑰建立在 `C:\Users\lab\.meteorcam\`（repo 外，需備份），Gradle 透過 `~/.gradle/gradle.properties` 的 `meteorcam.keystoreProperties` 讀取。需求與規格在 `docs/work/auto-update/`。
-
+- **使用者要求推上 GitHub 並發布 v0.2.0**：commit `f289eb5`（三項功能，因共用檔案交織合為一個）、`d911b48`（版本號 0.2.0）推到 `main`；建立 v0.2.0 正式版（Latest），附 `MeteorCam-v0.2.0.apk`（150 MB，`CN=MeteorCam` 簽章，GitHub digest 與本機 SHA-256 一致）。已用 APP 相同的 `releases/latest` 網址確認可取得。
