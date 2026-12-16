@@ -5,7 +5,7 @@
 - **名稱**：MeteorCam（資料夾 `Astronomical_Camera`）
 - **目標**：Android 手機架在腳架上整晚拍攝夜空，即時偵測流星；有流星時保存前後含緩衝的影片片段，沒有流星的畫面直接丟棄。
 - **技術**：Android 原生 Kotlin、CameraX／Camera2（手動曝光）、OpenCV（影格差分、Hough 直線偵測）、TFLite（候選事件二次確認）、MediaCodec（MP4 編碼）。
-- **Repo**：https://github.com/gordonpow/Astronomical_Camera（本機分支 `main`，尚未 push）。
+- **Repo**：https://github.com/gordonpow/Astronomical_Camera（分支 `main`）。
 - **架構重點**：
   - 環形緩衝在記憶體保留最近數秒的已編碼影格，沒事件就覆蓋。
   - 兩段式偵測：傳統影像處理找候選事件 → TFLite 分類器確認。
@@ -16,9 +16,11 @@
 
 ### 已發布
 
-（無）
+- **v0.1.0 預覽版**（2026-12-16，commit `1678722`）：下方所列全部功能。GitHub Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.1.0（附 debug APK，標為 pre-release）。
 
 ### 已實作未 commit
+
+（無；以下為 v0.1.0 包含的內容）
 
 - T-1～T-13 全部實作完成（約 6,900 行 Kotlin）：專案骨架、設定與自動停止規則、事件追蹤、環形緩衝與片段組裝、OpenCV 偵測、TFLite 分類器、Camera2 控制、編碼與寫檔、訓練資料、引擎與前景服務、Compose 介面、離線測試與合成影片、README。
   - 驗證：`assembleDebug`、`assembleDebugAndroidTest` 成功；68 個 JVM 單元測試全過；lint 0 error（22 warning）；`zipalign -c -P 16` 通過。
@@ -42,7 +44,8 @@
 - 縮圖在模擬器上仍偶爾全黑（約 9 筆中 2 筆；影片內容正常），需在實機確認
 - AI 門檻 0.4 只用 4 顆真流星定出，要用實拍夜空校正
 - 推論在偵測執行緒同步執行，手機上的耗時尚未量測
-- 決定是否做實作 diff 審查、是否 commit 並 push
+- 尚未做實作 diff 審查
+- 正式版需要 release 簽章設定（目前發布的是 debug 簽章 APK）
 - debug APK 約 158 MB（含 16 MB 模型）（OpenCV 兩種 ABI），之後可考慮 release 版只打包 arm64-v8a、開啟 R8
 - 實拍收集、標註資料後微調模型（微調程式尚未寫）
 - 這台電腦沒有 `gh`，無法直接開 GitHub issue；需要時先記在這裡
@@ -88,3 +91,4 @@
     | 斯洛維尼亞火流星 | 9 | 0 |
     | 北極星（移動鏡頭、含 1 顆真流星） | 98 | 10 |
     | 鴨子（地面場景） | 377 | 0 |
+- **使用者要求推上 GitHub 並發布**：初次 commit `1678722` 推到 `main`；建立 v0.1.0 預覽版（pre-release），附 `MeteorCam-v0.1.0-debug.apk`（158 MB）。這台沒有 `gh`，改用 Git 已存的 GitHub 登入呼叫 GitHub API。
