@@ -1,0 +1,12 @@
+# 轉換與評估 AI 辨識模型所需套件（Python 3.11 / 3.12 已驗證版本）
+onnx==1.20.1
+onnxruntime==1.26.0
+onnx2tf==2.6.9
+onnxsim==0.6.5
+onnx_graphsurgeon==0.6.1
+sng4onnx==2.0.1
+tensorflow==2.22.0
+ai-edge-litert==2.1.2
+numpy==2.2.6
+opencv-python-headless==5.1.0.95
+psutil==5.9.5

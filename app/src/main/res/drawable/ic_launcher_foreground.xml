@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 一道斜向劃過的流星軌跡與頭部亮點 -->
+    <path
+        android:fillColor="#C62828"
+        android:pathData="M30,72 L68,40 L70,43 L33,75 Z" />
+    <path
+        android:fillColor="#E57373"
+        android:pathData="M72,38 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+</vector>

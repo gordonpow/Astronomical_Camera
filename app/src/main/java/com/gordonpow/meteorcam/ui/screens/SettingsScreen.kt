@@ -1,0 +1,273 @@
+package com.gordonpow.meteorcam.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.gordonpow.meteorcam.R
+import com.gordonpow.meteorcam.camera.CameraCapabilities
+import com.gordonpow.meteorcam.detect.MeteorClassifier
+import com.gordonpow.meteorcam.detect.ModelSource
+import com.gordonpow.meteorcam.engine.MeteorEngine
+import com.gordonpow.meteorcam.settings.AppSettings
+import com.gordonpow.meteorcam.settings.SettingsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** 設定畫面：AppSettings 全部欄位，寫入一律經 [SettingsRepository.update]。 */
+@Composable
+fun SettingsScreen(repo: SettingsRepository, engine: MeteorEngine) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val settings by repo.settings.collectAsState(initial = AppSettings())
+    val status by engine.status.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    var caps by remember { mutableStateOf<CameraCapabilities?>(null) }
+    var showLicense by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { caps = withContext(Dispatchers.IO) { engine.capabilities } }
+
+    fun update(transform: (AppSettings) -> AppSettings) {
+        scope.launch { repo.update(transform) }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { MeteorClassifier.importModel(context, uri) }
+            val msg = result.fold(
+                onSuccess = {
+                    engine.reloadModel()
+                    resources.getString(R.string.settings_import_ok)
+                },
+                onFailure = { resources.getString(R.string.settings_import_fail, it.message ?: it.javaClass.simpleName) },
+            )
+            snackbar.showSnackbar(msg)
+        }
+    }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+        ) {
+            CameraSection(settings, caps, ::update)
+            RecordingSection(settings, ::update)
+            DetectionSection(settings, ::update)
+            SwitchRow(stringResource(R.string.settings_collect_training), settings.collectTrainingData) { v ->
+                update { it.copy(collectTrainingData = v) }
+            }
+            SwitchRow(stringResource(R.string.settings_developer_mode), settings.developerMode) { v ->
+                update { it.copy(developerMode = v) }
+            }
+            Text(
+                stringResource(R.string.settings_model_section),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            Text(stringResource(if (status.modelAvailable) R.string.model_loaded else R.string.model_missing))
+            Text(
+                stringResource(
+                    when (status.modelSource) {
+                        ModelSource.BUNDLED -> R.string.settings_model_source_bundled
+                        ModelSource.IMPORTED -> R.string.settings_model_source_imported
+                        ModelSource.NONE -> R.string.settings_model_source_none
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            status.modelError?.let {
+                Text(
+                    stringResource(R.string.settings_model_error, it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(stringResource(R.string.settings_import_model_hint), style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 8.dp)) {
+                Text(stringResource(R.string.settings_import_model))
+            }
+            TextButton(onClick = { showLicense = true }) {
+                Text(stringResource(R.string.settings_license_button))
+            }
+        }
+    }
+    if (showLicense) LicenseDialog { showLicense = false }
+}
+
+@Composable
+private fun LicenseDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val failText = stringResource(R.string.settings_license_load_fail)
+    val text by produceState<String?>(null) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.assets.open("licenses/MetDetPy-LICENSE.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }.getOrDefault(failText)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_license_title)) },
+        text = {
+            Text(
+                text ?: "",
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+    )
+}
+
+@Composable
+private fun CameraSection(s: AppSettings, caps: CameraCapabilities?, update: ((AppSettings) -> AppSettings) -> Unit) {
+    // caps 為 null（尚未開過相機）時維持可調
+    val manualOk = caps?.manualSensorSupported != false
+    SwitchRow(stringResource(R.string.settings_manual_exposure), s.manualExposure, enabled = manualOk) { v ->
+        update { it.copy(manualExposure = v) }
+    }
+    if (!manualOk) {
+        Text(stringResource(R.string.manual_unsupported), color = MaterialTheme.colorScheme.secondary)
+    }
+    val (expMin, expMax) = intersectSliderRange(
+        AppSettings.MIN_EXPOSURE_NS.toDouble(), AppSettings.MAX_EXPOSURE_NS.toDouble(),
+        caps?.exposureRangeNs?.first?.toDouble(), caps?.exposureRangeNs?.last?.toDouble(),
+    )
+    LogSlider(
+        label = { stringResource(R.string.settings_exposure, formatExposure(it.toLong())) },
+        value = s.exposureTimeNs.toDouble(),
+        min = expMin,
+        max = expMax,
+        enabled = s.manualExposure && manualOk,
+        onCommit = { v -> update { it.copy(exposureTimeNs = v.toLong()) } },
+    )
+    if (s.exposureTimeNs > 100_000_000L) {
+        Text(stringResource(R.string.settings_exposure_long_warn), color = MaterialTheme.colorScheme.secondary)
+    }
+    val (isoMin, isoMax) = intersectSliderRange(
+        AppSettings.MIN_ISO.toDouble(), AppSettings.MAX_ISO.toDouble(),
+        caps?.isoRange?.first?.toDouble(), caps?.isoRange?.last?.toDouble(),
+    )
+    LogSlider(
+        label = { stringResource(R.string.settings_iso, it.roundToInt()) },
+        value = s.iso.toDouble(),
+        min = isoMin,
+        max = isoMax,
+        enabled = s.manualExposure && manualOk,
+        onCommit = { v -> update { it.copy(iso = v.roundToInt()) } },
+    )
+}
+
+@Composable
+private fun RecordingSection(s: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
+    IntSlider(
+        label = { stringResource(R.string.settings_buffer, it) },
+        value = s.bufferSeconds, range = AppSettings.BUFFER_SECONDS_RANGE,
+        onCommit = { v -> update { it.copy(bufferSeconds = v) } },
+    )
+    // 事件前保留秒數上限等於緩衝秒數
+    IntSlider(
+        label = { stringResource(R.string.settings_pre, it) },
+        value = s.preSeconds, range = 0..s.bufferSeconds.coerceAtLeast(1),
+        onCommit = { v -> update { it.copy(preSeconds = v) } },
+    )
+    IntSlider(
+        label = { stringResource(R.string.settings_post, it) },
+        value = s.postSeconds, range = AppSettings.POST_SECONDS_RANGE,
+        onCommit = { v -> update { it.copy(postSeconds = v) } },
+    )
+    IntSlider(
+        label = { stringResource(R.string.settings_bitrate, it / 1_000_000.0) },
+        value = s.bitrate, range = AppSettings.MIN_BITRATE..AppSettings.MAX_BITRATE, step = 1_000_000,
+        onCommit = { v -> update { it.copy(bitrate = v) } },
+    )
+    Text(stringResource(R.string.settings_apply_next), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun DetectionSection(s: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
+    Text(stringResource(R.string.settings_analysis_width), modifier = Modifier.padding(top = 8.dp))
+    val widths = AppSettings.ANALYSIS_WIDTHS
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        widths.forEachIndexed { i, w ->
+            SegmentedButton(
+                selected = s.analysisWidth == w,
+                onClick = { update { it.copy(analysisWidth = w) } },
+                shape = SegmentedButtonDefaults.itemShape(i, widths.size),
+            ) { Text("$w") }
+        }
+    }
+    SettingSlider(
+        label = { stringResource(R.string.settings_min_line, (it * 100).roundToInt()) },
+        value = s.minLineFraction,
+        range = AppSettings.MIN_LINE_FRACTION_MIN..AppSettings.MIN_LINE_FRACTION_MAX,
+        onCommit = { v -> update { it.copy(minLineFraction = v) } },
+    )
+    IntSlider(
+        label = { stringResource(R.string.settings_max_event, it) },
+        value = s.maxEventMs, range = AppSettings.MAX_EVENT_MS_RANGE, step = 100,
+        onCommit = { v -> update { it.copy(maxEventMs = v) } },
+    )
+    IntSlider(
+        label = { stringResource(R.string.settings_min_frames, it) },
+        value = s.minFrames, range = AppSettings.MIN_FRAMES_RANGE,
+        onCommit = { v -> update { it.copy(minFrames = v) } },
+    )
+    SettingSlider(
+        label = { stringResource(R.string.settings_ai_threshold, it) },
+        value = s.aiThreshold, range = 0f..1f,
+        onCommit = { v -> update { it.copy(aiThreshold = v) } },
+    )
+    SwitchRow(stringResource(R.string.settings_keep_rejected), s.keepRejectedClips) { v ->
+        update { it.copy(keepRejectedClips = v) }
+    }
+    Text(stringResource(R.string.settings_keep_rejected_hint), style = MaterialTheme.typography.bodySmall)
+    IntSlider(
+        label = { stringResource(R.string.settings_battery_stop, it) },
+        value = s.batteryStopPercent, range = AppSettings.BATTERY_STOP_RANGE,
+        onCommit = { v -> update { it.copy(batteryStopPercent = v) } },
+    )
+    IntSlider(
+        label = { stringResource(R.string.settings_storage_stop, it) },
+        value = s.storageStopMb, range = AppSettings.STORAGE_STOP_MB_RANGE, step = 100,
+        onCommit = { v -> update { it.copy(storageStopMb = v) } },
+    )
+}

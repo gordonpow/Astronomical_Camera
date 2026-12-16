@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MeteorCam</string>
+    <string name="channel_detection_name">流星偵測</string>
+    <string name="channel_alerts_name">偵測提醒</string>
+
+    <!-- 導覽 -->
+    <string name="nav_detect">偵測</string>
+    <string name="nav_clips">片段</string>
+    <string name="nav_training">訓練資料</string>
+    <string name="nav_settings">設定</string>
+    <string name="nav_offline">離線測試</string>
+
+    <!-- 共用 -->
+    <string name="ok">確定</string>
+    <string name="cancel">取消</string>
+    <string name="delete">刪除</string>
+
+    <!-- 主畫面 -->
+    <string name="perm_camera_title">需要相機權限</string>
+    <string name="perm_camera_explain">偵測流星需要使用相機。請授予相機權限；若已拒絕，請到系統設定中開啟。</string>
+    <string name="perm_request">授予權限</string>
+    <string name="perm_open_settings">前往設定</string>
+    <string name="notif_denied_hint">通知權限未開啟，將看不到偵測狀態通知</string>
+    <string name="preview_placeholder">尚無預覽畫面</string>
+    <string name="manual_unsupported">此裝置不支援手動曝光，使用自動模式</string>
+    <string name="start_detection">開始偵測</string>
+    <string name="stop_detection">停止</string>
+    <string name="dark_screen">暗螢幕</string>
+    <string name="dark_screen_hint">偵測中・點一下離開</string>
+    <string name="battery_optimization">電池最佳化設定</string>
+    <string name="battery_optimization_explain">建議將本程式設為不受電池最佳化限制，避免長時間偵測被系統關閉。</string>
+    <string name="mode_idle">待機</string>
+    <string name="mode_preview">預覽中</string>
+    <string name="mode_detecting">偵測中</string>
+    <string name="mode_reconnecting">相機重新連線中…</string>
+    <string name="mode_error">錯誤</string>
+    <string name="status_mode">模式：%1$s</string>
+    <string name="status_counts">處理幀率 %1$.1f｜已分析 %2$d 幀｜丟棄 %3$d 幀</string>
+    <string name="status_events">候選事件 %1$d｜已存片段 %2$d</string>
+    <string name="model_loaded">已載入模型</string>
+    <string name="model_missing">未載入模型：候選事件全部保存</string>
+    <string name="status_error">錯誤：%1$s</string>
+    <string name="status_last_stop">上次停止原因：%1$s</string>
+    <string name="abnormal_title">偵測異常結束</string>
+    <string name="abnormal_message">上次偵測非正常結束（可能被系統關閉），進行中的片段已遺失</string>
+
+    <!-- 設定 -->
+    <string name="settings_apply_next">下次開始偵測時生效</string>
+    <string name="settings_manual_exposure">手動曝光</string>
+    <string name="settings_exposure">曝光時間：%1$s</string>
+    <string name="settings_exposure_long_warn">長曝光會降低幀率，可能漏掉短暫流星</string>
+    <string name="settings_iso">ISO：%1$d</string>
+    <string name="settings_buffer">緩衝秒數：%1$d 秒</string>
+    <string name="settings_pre">事件前保留：%1$d 秒</string>
+    <string name="settings_post">事件後保留：%1$d 秒</string>
+    <string name="settings_min_line">最短線長：畫面寬度的 %1$d%%</string>
+    <string name="settings_max_event">事件最長時間：%1$d 毫秒</string>
+    <string name="settings_min_frames">最少偵測幀數：%1$d</string>
+    <string name="settings_ai_threshold">AI 門檻：%1$.2f（分數達門檻判為流星）</string>
+    <string name="settings_keep_rejected">AI 否決的片段仍保存</string>
+    <string name="settings_keep_rejected_hint">關閉後，AI 否決的事件不會保存影片</string>
+    <string name="settings_battery_stop">電量低於 %1$d%% 時停止</string>
+    <string name="settings_storage_stop">可用空間低於 %1$d MB 時停止</string>
+    <string name="settings_bitrate">影片位元率：%1$.1f Mbps</string>
+    <string name="settings_analysis_width">分析寬度（像素）</string>
+    <string name="settings_collect_training">收集訓練資料</string>
+    <string name="settings_developer_mode">開發者模式（顯示離線測試）</string>
+    <string name="settings_model_section">分類模型</string>
+    <string name="settings_import_model">匯入模型</string>
+    <string name="settings_import_model_hint">匯入的模型須與內建模型相同格式：輸入 [1,224,224,3]，輸出 9 類 logits（第 0 類為流星）</string>
+    <string name="settings_model_source_bundled">模型來源：內建（MetDetPy MobileNetV3，MPL-2.0）</string>
+    <string name="settings_model_source_imported">模型來源：已匯入的自訂模型</string>
+    <string name="settings_model_source_none">模型來源：無</string>
+    <string name="settings_model_error">模型問題：%1$s</string>
+    <string name="settings_license_button">檢視授權（MPL-2.0）</string>
+    <string name="settings_license_title">MetDetPy 授權</string>
+    <string name="settings_license_load_fail">無法讀取授權檔</string>
+    <string name="settings_import_ok">已匯入模型</string>
+    <string name="settings_import_fail">匯入失敗：%1$s</string>
+
+    <!-- 片段 -->
+    <string name="clips_empty">還沒有片段</string>
+    <string name="clips_ai_meteor">AI：流星（最高分 %1$.2f）</string>
+    <string name="clips_ai_rejected">AI：否決（最高分 %1$.2f）</string>
+    <string name="clips_ai_unjudged">AI：未判斷</string>
+    <string name="clips_filter_meteor_only">只看 AI 判為流星</string>
+    <string name="clips_empty_filtered">沒有 AI 判為流星的片段</string>
+    <string name="clips_duration">長度 %1$.1f 秒</string>
+    <string name="clips_events">事件 %1$d 個</string>
+    <string name="clips_delete_title">刪除片段</string>
+    <string name="clips_delete_message">確定要刪除「%1$s」嗎？此動作無法復原。</string>
+    <string name="clips_open_fail">找不到可播放的應用程式</string>
+    <string name="clips_deleted">已刪除</string>
+
+    <!-- 訓練資料 -->
+    <string name="training_counts">是流星 %1$d｜不是 %2$d｜未標 %3$d</string>
+    <string name="training_collect_off_hint">設定中開啟「收集訓練資料」後才會累積樣本</string>
+    <string name="training_empty">還沒有樣本</string>
+    <string name="training_export">匯出 zip</string>
+    <string name="training_delete_all">全部刪除</string>
+    <string name="training_delete_all_title">刪除全部樣本</string>
+    <string name="training_delete_all_message">確定要刪除所有訓練樣本嗎？此動作無法復原。</string>
+    <string name="training_exported">已匯出 %1$d 筆</string>
+    <string name="training_export_fail">匯出失敗：%1$s</string>
+    <string name="training_score">模型分數 %1$s</string>
+    <string name="training_score_none">無</string>
+    <string name="label_meteor">是流星</string>
+    <string name="label_not_meteor">不是</string>
+    <string name="label_unlabeled">未標</string>
+    <string name="offline_pick">選擇影片</string>
+    <string name="offline_synthetic">產生測試影片並分析</string>
+    <string name="offline_expectation">預期：1 個候選事件（第 3 秒），緩慢亮點不應被判為候選</string>
+    <string name="offline_blocked">偵測中無法離線測試</string>
+    <string name="offline_generating">正在產生測試影片…</string>
+    <string name="offline_analyzing">正在分析…</string>
+    <string name="offline_cancel">取消</string>
+    <string name="offline_cancelled">已取消</string>
+    <string name="offline_frames">影格數：%1$d</string>
+    <string name="offline_video_fps">影片幀率：%1$.1f fps</string>
+    <string name="offline_frame_time">每影格處理時間：平均 %1$.1f ms／P95 %2$.1f ms</string>
+    <string name="offline_proc_fps">處理幀率：%1$.1f fps</string>
+    <string name="offline_realtime_yes">達到即時要求（≥ 擷取幀率一半）：是</string>
+    <string name="offline_realtime_no">達到即時要求（≥ 擷取幀率一半）：否</string>
+    <string name="offline_model_loaded">模型：載入</string>
+    <string name="offline_model_missing">模型：未載入</string>
+    <string name="offline_candidates">候選事件數：%1$d</string>
+    <string name="offline_events_title">事件清單</string>
+    <string name="offline_no_events">沒有偵測到任何事件</string>
+    <string name="offline_event_line">開始 %1$.2f 秒／持續 %2$d ms／%3$d 格／AI 分數：%4$s</string>
+    <string name="offline_ai_meteor">AI：流星</string>
+    <string name="offline_ai_rejected">AI：否決</string>
+    <string name="offline_ai_unjudged">AI：未判斷</string>
+    <string name="offline_track_rejected">追蹤否決（%1$s）</string>
+    <string name="offline_dash">—</string>
+</resources>

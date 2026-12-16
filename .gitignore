@@ -1,0 +1,19 @@
+# CodeGraph 索引（本機產生，不納入版控）
+.codegraph/
+
+# Gradle 與建置產物
+.gradle/
+build/
+.kotlin/
+captures/
+
+# 本機設定（含 SDK 路徑）
+local.properties
+
+# IDE 設定
+.idea/
+*.iml
+
+# 原生建置暫存
+.externalNativeBuild/
+.cxx/
