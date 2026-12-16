@@ -21,7 +21,14 @@
 
 ### 已實作未 commit
 
-（無；以下為 v0.2.0 包含的內容）
+- **相機預覽方向修正**（2026-12-16）：實機發現彩色預覽轉了兩次 90°（相機服務已依感光元件方向轉正緩衝），`CameraPreview.kt` 改為只補償顯示旋轉。
+- **分段錄影存檔與片段頁預覽**（2026-12-16，`docs/work/segment-recording/`）：偵測中持續錄 1 分鐘（1～10 可調）分段到 APP 私有資料夾，最多保留 3 段；即時偵測到流星時從分段剪出前後 X 秒（上限 30 秒），跨段自動接續；記憶體環形緩衝移除。片段頁點片段可在 APP 內循環預覽。
+- **偵測門檻調整**（2026-12-16）：使用者 4 支 4K 實拍流星影片原本 0 候選（Hough 單段門檻 18 px，流星每段僅 12～17 px）。改為 Hough 票數 8、單段門檻為軌跡門檻一半、軌跡門檻預設 0.05→0.04（儲存值等於舊預設者自動改用新值）。Python 模擬：4 支中 3 支判為流星；Starlink、鴨子仍 0 誤判；移動鏡頭的北極星影片誤判 10→46。
+- **YOLO 複查**（2026-12-16，`docs/work/yolo-recheck/`）：候選先以 960 寬灰階疊加圖做 MobileNet 背景過濾（p_bg ≥ 0.47 否決），再由 YOLOv5s（MetDetPy 權重，fp16 TFLite 14.4 MB）判類別，METEOR 且分數 ≥ 0.25 才接受；專屬背景執行緒、佇列 16、候選洪水防護；授權改 AGPL-3.0（LICENSE、README、設定頁）。
+- 合計：完整建置通過、226 個單元測試 0 失敗、lint 0 Error、release APK 165 MB；模擬器 17 個儀器測試通過（修正 1 個合成線段角度測試）。模擬器上 APP 實際流程：使用者 876／877／878 判 METEOR（0.93／0.91／0.58），westhavelland 2／2，Starlink、鴨子、移動鏡頭北極星、火流星 0 誤判；直式 4K（2160×3840）在模擬器解碼失敗（模擬器解碼器限制，待實機確認）。未做 diff 審查。
+- **YOLO 複查**（2026-12-16，`docs/work/yolo-recheck/`，T-1～T-5 已實作）：候選依序經 960 寬疊加圖 → MobileNet 背景過濾（p_bg ≥ 0.47 否決）→ YOLO 單尺度推論（`yolo_meteor.tflite`，14.4 MB）→ 與候選相交的最高分框為 METEOR 且分數 ≥ AI 門檻（預設 0.4→0.25）才判流星；洪水防護（10 秒 > 6 個候選或外框長邊 > 畫面寬 60%）；單一背景 worker 非同步複查（佇列 16）；`ClipPlanner` 支援延後決策；片段 JSON 新增 `recheck_class`、`p_background`、`reject_reason`；YOLO 載入失敗退回 MobileNet；repo 加 `LICENSE`（AGPL-3.0）、設定頁授權對話框與 README 說明。單元測試 226 個 0 失敗、lint 0 Error、debug APK 約 166 MB；儀器測試 `YoloRecheckTest` 只確認可編譯，待模擬器執行。偏差見規格文末「實作偏差」。
+
+### v0.2.0 包含的內容
 
 - **匯入影片偵測流星並匯出片段**（2026-12-16，`docs/work/video-import/`）：新增「影片」分頁，可選多部影片依序分析，列出候選事件（AI 判為流星的預設勾選），勾選後不重新編碼直接剪成含前後緩衝的 MP4，存進片段庫並標示來源影片。建置通過、118 個單元測試 0 失敗、lint 0 Error；尚未在實機測試、未做 diff 審查、儀器測試只編譯未執行。
 
@@ -50,12 +57,15 @@
   - 驗證：99 個單元測試、8 個 androidTest 通過，lint 0 error。
 ### 待辦
 
+- 以 NightSkyUCP 訓練新分類器（進行中）；若採用，模型需依 CC BY-NC-SA 4.0 標示出處、不得商業使用，README 授權段落要補上。
+- 流星在畫面邊緣時 ROI 補黑使 AI 分數偏低（1000027878.mp4 得 0.015）。
+
 - 實機測試：三串流彩色預覽、60 fps、HDR、手動白平衡色溫、夜空最佳化、影片匯入、自動更新。
 
 - 實機測試（AC-1～3、9～13），尤其是夜空實拍的誤判率
 - 縮圖在模擬器上仍偶爾全黑（約 9 筆中 2 筆；影片內容正常），需在實機確認
-- AI 門檻 0.4 只用 4 顆真流星定出，要用實拍夜空校正
-- 推論在偵測執行緒同步執行，手機上的耗時尚未量測
+- AI 門檻 0.25（YOLO 分數）沿用 MetDetPy 設定，要用實拍夜空校正
+- YOLO 推論耗時尚未在手機上量測（開發者模式狀態列顯示最近一次毫秒數）；實機量測後再決定是否加 GPU delegate
 - 尚未做實作 diff 審查
 - 正式版需要 release 簽章設定（目前發布的是 debug 簽章 APK）
 - debug APK 約 158 MB（含 16 MB 模型）（OpenCV 兩種 ABI），之後可考慮 release 版只打包 arm64-v8a、開啟 R8
@@ -110,3 +120,9 @@
 - **使用者詢問可否刪除「訓練資料」頁、是否能匯集用戶資料訓練 AI**：使用者決定不收集用戶資料；訓練資料頁將移到開發者模式。
 - **使用者要求 APP 內自動更新**：決定開啟時檢查、前景每分鐘檢查、只用正式版、建立正式 release 金鑰。已把 GitHub v0.1.0 改為正式版（Latest）。release 金鑰建立在 `C:\Users\lab\.meteorcam\`（repo 外，需備份），Gradle 透過 `~/.gradle/gradle.properties` 的 `meteorcam.keystoreProperties` 讀取。需求與規格在 `docs/work/auto-update/`。
 - **使用者要求推上 GitHub 並發布 v0.2.0**：commit `f289eb5`（三項功能，因共用檔案交織合為一個）、`d911b48`（版本號 0.2.0）推到 `main`；建立 v0.2.0 正式版（Latest），附 `MeteorCam-v0.2.0.apk`（150 MB，`CN=MeteorCam` 簽章，GitHub digest 與本機 SHA-256 一致）。已用 APP 相同的 `releases/latest` 網址確認可取得。
+- **使用者回報四件事**：(1) 相機頁預覽被轉成橫的 → 已修正；(2) 片段頁要能預覽 → 已做；(3) 錄影改為 3 段 X 分鐘分段、跨段合併剪輯 → 決定保留即時偵測、分段 1 分鐘，已做（規格經審查 12 項全採用）；(4) 4 支有流星的實拍影片 APP 都說沒有、要求從網路抓大量樣本 → 找出是傳統偵測門檻過嚴並調整；網路上授權清楚的流星影片很少，NightSkyUCP 需使用者手動下載。
+- **NightSkyUCP 資料集**：使用者以瀏覽器下載 `cr_dataset.zip`（figshare 16451625，程式下載被 403／打包逾時）。內含 2 萬支 640×360 裁切事件短片（1 萬流星、1 萬非流星，含飛機、鳥、雲等子類別）與 train／test 切分，授權 CC BY-NC-SA 4.0。目前 MetDetPy 分類器在其 test 子集召回率僅 1.4%（門檻 0.4），顯示 AI 對小而暗的流星很弱；交由 Sonnet 子代理以 MobileNetV3Small 訓練新分類器並比較。
+- **使用者問「為何 MeteorScan 抓得準、APP 抓不到」**：MeteorScan 直接跑 MetDetPy，4 支影片都判 METEOR（0.81～0.97）。差異：MetDetPy 解析度 960、自適應二值化、Hough 最短 10 px；最關鍵是由 YOLO 對疊加圖判類別，MobileNet 只做背景過濾（p_bg ≥ 0.47 排除）；APP 只用 MobileNet 的 p_meteor ≥ 0.4，在 NightSkyUCP test 只抓到 1%。
+- **使用者決定把 YOLO 放進 APP，並接受 AGPL-3.0 授權**（MetDetPy 的 YOLO 權重可能衍生自 YOLOv5）。第 1 步由 Sonnet 子代理在 Python 忠實重現 MetDetPy recheck 並轉 TFLite 驗證；之後與自訓分類器比較再整合。待辦：repo 加 LICENSE（AGPL-3.0）與 README 授權說明。
+- **自訓分類器結果（不採用）**：MobileNetV3Small 以 NightSkyUCP 訓練 55 分鐘（3.75 MB）。資料集 test 召回 86%／誤報 9.8%（門檻 0.4），但實拍泛化差：westhavelland 2 顆真流星 ≤0.14、火球 0.06、移動鏡頭 polaris 誤報 28 筆（最高 0.95）。推測資料集為固定攝影機 360p，與手機實拍差異大。訓練程式保留在 `tools/ml/train_nightsky.py`；模型不放進 APP。
+- **使用者指示依規格實作 YOLO 複查 T-1～T-5**（Sonnet 子代理）：完成；建置通過、226 個單元測試 0 失敗、lint 0 Error；儀器測試待模擬器執行。
