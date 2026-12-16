@@ -20,7 +20,14 @@
 
 ### 已實作未 commit
 
-（無；以下為 v0.1.0 包含的內容）
+- **匯入影片偵測流星並匯出片段**（2026-12-16，`docs/work/video-import/`）：新增「影片」分頁，可選多部影片依序分析，列出候選事件（AI 判為流星的預設勾選），勾選後不重新編碼直接剪成含前後緩衝的 MP4，存進片段庫並標示來源影片。建置通過、118 個單元測試 0 失敗、lint 0 Error；尚未在實機測試、未做 diff 審查、儀器測試只編譯未執行。
+
+- **相機頁專業模式**（2026-12-16，`docs/work/pro-camera/`）：彩色即時預覽（控制器擁有的 SurfaceTexture，畫面接上時才列入請求目標；不支援三串流時退回灰階）、參數列（快門、ISO、EV、白平衡、對焦、FPS、HDR）逐項 AUTO、軟體自動曝光、偵測中逐張比對 capture result 抑制參數跳變、夜空一鍵最佳化、FPS 預設 60（快門優先降幀）、HLG 10 位元 HDR 錄影（只用於偵測，預覽為 SDR）。尚未在實機測試。
+- **APP 內自動更新**（2026-12-16，`docs/work/auto-update/`）：開啟時與前景每分鐘檢查 GitHub `releases/latest`（ETag 條件請求、速率限制暫停），對話框「更新／稍後／略過此版本」，下載驗證 SHA-256 與大小、簽章預檢、FileProvider 安裝；設定頁可手動檢查與關閉自動檢查。release 建置以正式金鑰簽章（`CN=MeteorCam`），發布步驟見 `docs/RELEASING.md`。尚未實機驗證。
+- **訓練資料頁**改為只在開發者模式顯示。
+- 三項合計：完整建置（含 assembleRelease）通過、176 個單元測試 0 失敗、lint 0 Error；未做 diff 審查。
+
+### v0.1.0 包含的內容
 
 - T-1～T-13 全部實作完成（約 6,900 行 Kotlin）：專案骨架、設定與自動停止規則、事件追蹤、環形緩衝與片段組裝、OpenCV 偵測、TFLite 分類器、Camera2 控制、編碼與寫檔、訓練資料、引擎與前景服務、Compose 介面、離線測試與合成影片、README。
   - 驗證：`assembleDebug`、`assembleDebugAndroidTest` 成功；68 個 JVM 單元測試全過；lint 0 error（22 warning）；`zipalign -c -P 16` 通過。
@@ -39,6 +46,9 @@
   - `tools/ml/`：轉換、評估腳本與說明。README 新增第三方模型授權段落。
   - 驗證：99 個單元測試、8 個 androidTest 通過，lint 0 error。
 ### 待辦
+
+- 發布 v0.2.0 正式版（release 金鑰簽章），讓自動更新可運作；已安裝 v0.1.0（debug 簽章）的手機需先解除安裝。
+- 實機測試：三串流彩色預覽、60 fps、HDR、手動白平衡色溫、夜空最佳化、影片匯入、自動更新。
 
 - 實機測試（AC-1～3、9～13），尤其是夜空實拍的誤判率
 - 縮圖在模擬器上仍偶爾全黑（約 9 筆中 2 筆；影片內容正常），需在實機確認
@@ -92,3 +102,9 @@
     | 北極星（移動鏡頭、含 1 顆真流星） | 98 | 10 |
     | 鴨子（地面場景） | 377 | 0 |
 - **使用者要求推上 GitHub 並發布**：初次 commit `1678722` 推到 `main`；建立 v0.1.0 預覽版（pre-release），附 `MeteorCam-v0.1.0-debug.apk`（158 MB）。這台沒有 `gh`，改用 Git 已存的 GitHub 登入呼叫 GitHub API。
+- **使用者要求加入和 MeteorScan（本機 `Meteor Shower Video Detection` 專案）一樣的影片偵測**：決定勾選後匯出、直接剪原始影片、可選多部、存進片段庫。規格經 Sonnet 子代理審查（採用 8 項，不採用「片段日期改用匯出時間」）。Sonnet 子代理實作完成，建置通過。
+- **使用者要求相機頁專業模式**（即時參數、HLG HDR、逐項自動與夜空一鍵最佳化、FPS 預設 60）：需求已寫在 `docs/work/pro-camera/1-requirements.md`，等使用者確認驗收條件。
+- **使用者確認相機專業模式驗收條件**：規格經 Sonnet 子代理審查（採用 10 項，不採用「UI 不可見時不建預覽串流」，因預覽只在畫面接上時才列入請求目標），交由 Sonnet 子代理實作 T-1～T-3。
+- **使用者詢問可否刪除「訓練資料」頁、是否能匯集用戶資料訓練 AI**：使用者決定不收集用戶資料；訓練資料頁將移到開發者模式。
+- **使用者要求 APP 內自動更新**：決定開啟時檢查、前景每分鐘檢查、只用正式版、建立正式 release 金鑰。已把 GitHub v0.1.0 改為正式版（Latest）。release 金鑰建立在 `C:\Users\lab\.meteorcam\`（repo 外，需備份），Gradle 透過 `~/.gradle/gradle.properties` 的 `meteorcam.keystoreProperties` 讀取。需求與規格在 `docs/work/auto-update/`。
+
