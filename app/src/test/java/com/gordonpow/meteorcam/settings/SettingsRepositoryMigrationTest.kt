@@ -29,14 +29,17 @@ class SettingsRepositoryMigrationTest {
     }
 
     @Test
-    fun 舊手動曝光開啟遷移為快門與ISO非自動() = withRepo { repo, store ->
+    fun 舊手動曝光在V3遷移前一律改為自動() = withRepo { repo, store ->
         store.edit {
             it[booleanPreferencesKey("manualExposure")] = true
             it[longPreferencesKey("exposureTimeNs")] = 33_333_333L
+            it[booleanPreferencesKey("focusAuto")] = false
         }
         val s = repo.settings.first()
-        assertEquals(false, s.shutterAuto)
-        assertEquals(false, s.isoAuto)
+        // 2026-12-16 使用者要求相機參數預設全自動，V3 旗標寫入前一律 AUTO
+        assertEquals(true, s.shutterAuto)
+        assertEquals(true, s.isoAuto)
+        assertEquals(true, s.focusAuto)
         assertEquals(33_333_333L, s.exposureTimeNs)
     }
 
@@ -49,8 +52,9 @@ class SettingsRepositoryMigrationTest {
     }
 
     @Test
-    fun 新鍵存在時優先於舊鍵() = withRepo { repo, store ->
+    fun V3遷移後新鍵優先於舊鍵() = withRepo { repo, store ->
         store.edit {
+            it[booleanPreferencesKey("settingsMigratedV3")] = true
             it[booleanPreferencesKey("manualExposure")] = false
             it[booleanPreferencesKey("shutterAuto")] = false
             it[booleanPreferencesKey("isoAuto")] = false

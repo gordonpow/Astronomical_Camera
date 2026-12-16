@@ -45,16 +45,18 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         // 一次性遷移：旗標不存在時，儲存值等於舊預設視為未自訂，改用新預設；
         // 旗標寫入（任何一次儲存設定）後，使用者可以自行設回舊預設值
         val migrated = this[SETTINGS_MIGRATED_V2] == true
+        // 2026-12-16 使用者要求相機參數預設全自動：旗標 V3 不存在時，快門、ISO、白平衡、對焦一律改為 AUTO（只做一次）
+        val autoMigrated = this[SETTINGS_MIGRATED_V3] == true
         return AppSettings(
-            shutterAuto = this[SHUTTER_AUTO] ?: legacyAuto ?: d.shutterAuto,
+            shutterAuto = if (!autoMigrated) true else this[SHUTTER_AUTO] ?: legacyAuto ?: d.shutterAuto,
             exposureTimeNs = this[EXPOSURE_NS] ?: d.exposureTimeNs,
-            isoAuto = this[ISO_AUTO] ?: legacyAuto ?: d.isoAuto,
+            isoAuto = if (!autoMigrated) true else this[ISO_AUTO] ?: legacyAuto ?: d.isoAuto,
             iso = this[ISO] ?: d.iso,
             evCompensation = this[EV_COMPENSATION] ?: d.evCompensation,
-            wbAuto = this[WB_AUTO] ?: d.wbAuto,
+            wbAuto = if (!autoMigrated) true else this[WB_AUTO] ?: d.wbAuto,
             wbKelvin = this[WB_KELVIN] ?: d.wbKelvin,
             wbPreset = this[WB_PRESET] ?: d.wbPreset,
-            focusAuto = this[FOCUS_AUTO] ?: d.focusAuto,
+            focusAuto = if (!autoMigrated) true else this[FOCUS_AUTO] ?: d.focusAuto,
             focusDiopters = this[FOCUS_DIOPTERS] ?: d.focusDiopters,
             fps = this[FPS] ?: d.fps,
             hdr = this[HDR] ?: d.hdr,
@@ -83,6 +85,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     private fun androidx.datastore.preferences.core.MutablePreferences.write(s: AppSettings) {
         this[SETTINGS_MIGRATED_V2] = true
+        this[SETTINGS_MIGRATED_V3] = true
         this[SHUTTER_AUTO] = s.shutterAuto
         this[EXPOSURE_NS] = s.exposureTimeNs
         this[ISO_AUTO] = s.isoAuto
@@ -134,6 +137,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val POST_SECONDS = intPreferencesKey("postSeconds")
         val MIN_LINE_FRACTION = floatPreferencesKey("minLineFraction")
         val SETTINGS_MIGRATED_V2 = booleanPreferencesKey("settingsMigratedV2")
+        val SETTINGS_MIGRATED_V3 = booleanPreferencesKey("settingsMigratedV3")
         val MAX_EVENT_MS = intPreferencesKey("maxEventMs")
         val MIN_FRAMES = intPreferencesKey("minFrames")
         // 舊的 "mlThreshold" 是給另一種模型用的，不沿用

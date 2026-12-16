@@ -7,9 +7,9 @@ import kotlin.math.abs
  * 使用前請呼叫 [validated] 把數值限制在合法範圍內。
  */
 data class AppSettings(
-    val shutterAuto: Boolean = false,
+    val shutterAuto: Boolean = true,
     val exposureTimeNs: Long = DEFAULT_EXPOSURE_NS,
-    val isoAuto: Boolean = false,
+    val isoAuto: Boolean = true,
     val iso: Int = 1600,
     /** 曝光補償（EV），只在快門或 ISO 至少一項為自動時有作用。 */
     val evCompensation: Float = 0f,
@@ -17,7 +17,7 @@ data class AppSettings(
     val wbKelvin: Int = 4500,
     /** 0 = 不用預設（用色溫）；否則為 `CONTROL_AWB_MODE_*` 值。 */
     val wbPreset: Int = 0,
-    val focusAuto: Boolean = false,
+    val focusAuto: Boolean = true,
     /** 對焦距離（屈光度）；0 為無限遠。 */
     val focusDiopters: Float = 0f,
     val fps: Int = 60,

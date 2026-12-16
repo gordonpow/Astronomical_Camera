@@ -7,15 +7,15 @@ class AppSettingsTest {
     @Test
     fun 預設值符合規格() {
         val s = AppSettings()
-        assertEquals(false, s.shutterAuto)
+        assertEquals(true, s.shutterAuto)
         assertEquals(16_666_667L, s.exposureTimeNs)
-        assertEquals(false, s.isoAuto)
+        assertEquals(true, s.isoAuto)
         assertEquals(1600, s.iso)
         assertEquals(0f, s.evCompensation, 0f)
         assertEquals(true, s.wbAuto)
         assertEquals(4500, s.wbKelvin)
         assertEquals(0, s.wbPreset)
-        assertEquals(false, s.focusAuto)
+        assertEquals(true, s.focusAuto)
         assertEquals(0f, s.focusDiopters, 0f)
         assertEquals(60, s.fps)
         assertEquals(false, s.hdr)
