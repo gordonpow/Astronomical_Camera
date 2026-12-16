@@ -161,6 +161,10 @@
     <string name="video_event_line">開始 %1$s／持續 %2$d ms</string>
     <string name="video_ai_meteor">AI：流星 %1$.2f</string>
     <string name="video_ai_rejected">AI：否決 %1$.2f</string>
+    <string name="video_preview_title">事件預覽（含前後片段）</string>
+    <string name="video_preview_error">無法播放來源影片</string>
+    <string name="video_preview_select">加入匯出</string>
+    <string name="video_preview_close">關閉</string>
     <string name="video_ai_unjudged">AI：未判斷</string>
     <string name="video_exported">已匯出</string>
     <string name="video_exported_silent">已匯出（無聲）</string>

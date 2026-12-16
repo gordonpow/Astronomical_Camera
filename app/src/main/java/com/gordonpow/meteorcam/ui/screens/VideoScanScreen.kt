@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +41,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.Surface
 import com.gordonpow.meteorcam.MeteorApp
 import com.gordonpow.meteorcam.R
 import com.gordonpow.meteorcam.engine.EngineMode
@@ -44,6 +52,7 @@ import com.gordonpow.meteorcam.offline.OfflineEvent
 import com.gordonpow.meteorcam.offline.ScanEvent
 import com.gordonpow.meteorcam.offline.ScanVideo
 import com.gordonpow.meteorcam.offline.VideoStatus
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 
 /** 「影片」分頁：選擇影片、依序偵測、勾選候選事件並匯出成片段。 */
@@ -69,6 +78,18 @@ fun VideoScanScreen() {
 
     val checkedCount = state.videos.sumOf { v ->
         v.events.count { it.checked && it.export != ExportState.DONE }
+    }
+
+    var previewKey by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    val previewVideo = previewKey?.let { k -> state.videos.firstOrNull { it.key == k.first } }
+    val previewEvent = previewKey?.let { k -> previewVideo?.events?.firstOrNull { it.event.id == k.second } }
+    if (previewVideo != null && previewEvent != null) {
+        EventPreviewDialog(
+            video = previewVideo,
+            ev = previewEvent,
+            onToggle = { controller.toggle(previewEvent.videoKey, previewEvent.event.id) },
+            onDismiss = { previewKey = null },
+        )
     }
 
     LazyColumn(
@@ -124,7 +145,55 @@ fun VideoScanScreen() {
                 item(key = "v${video.key}-empty") { Text(stringResource(R.string.video_no_candidates)) }
             }
             items(video.events, key = { "e${it.videoKey}-${it.event.id}" }) { ev ->
-                EventRow(ev, onToggle = { controller.toggle(ev.videoKey, ev.event.id) })
+                EventRow(
+                    ev,
+                    onToggle = { controller.toggle(ev.videoKey, ev.event.id) },
+                    onPreview = { previewKey = ev.videoKey to ev.event.id },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventPreviewDialog(video: ScanVideo, ev: ScanEvent, onToggle: () -> Unit, onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as MeteorApp
+    val settings by produceState<com.gordonpow.meteorcam.settings.AppSettings?>(null) {
+        value = app.settingsRepository.settings.first()
+    }
+    val s = settings
+    val e = ev.event
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp), shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.padding(12.dp)) {
+                Text(stringResource(R.string.video_preview_title), style = MaterialTheme.typography.titleSmall)
+                if (s != null) {
+                    val range = remember(video.key, e.id, s.preSeconds, s.postSeconds) {
+                        previewRangeMs(e.startSec, e.endSec, s.preSeconds, s.postSeconds, video.report?.durationUs ?: 0L)
+                    }
+                    VideoPlayerPane(video.uri, range.first, range.last, stringResource(R.string.video_preview_error))
+                }
+                Text(
+                    stringResource(R.string.video_event_line, formatTime(e.startSec), e.durationMs),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    when {
+                        e.mlScore == null -> stringResource(R.string.video_ai_unjudged)
+                        e.accepted == true -> stringResource(R.string.video_ai_meteor, e.mlScore)
+                        else -> stringResource(R.string.video_ai_rejected, e.mlScore)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = ev.checked,
+                        onCheckedChange = { onToggle() },
+                        enabled = ev.export != ExportState.DONE && ev.export != ExportState.EXPORTING,
+                    )
+                    Text(stringResource(R.string.video_preview_select), Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.video_preview_close)) }
+                }
             }
         }
     }
@@ -159,7 +228,7 @@ private fun VideoHeader(video: ScanVideo) {
 }
 
 @Composable
-private fun EventRow(ev: ScanEvent, onToggle: () -> Unit) {
+private fun EventRow(ev: ScanEvent, onToggle: () -> Unit, onPreview: () -> Unit) {
     val e = ev.event
     val thumb = remember(ev.videoKey, e.id) { previewBitmap(e) }
     Row(
@@ -167,10 +236,10 @@ private fun EventRow(ev: ScanEvent, onToggle: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(64.dp).background(Color.Black)) {
+        Box(Modifier.size(64.dp).background(Color.Black).clickable(onClick = onPreview)) {
             thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
         }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).clickable(onClick = onPreview)) {
             Text(
                 stringResource(R.string.video_event_line, formatTime(e.startSec), e.durationMs),
                 style = MaterialTheme.typography.bodyMedium,
