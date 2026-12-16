@@ -27,6 +27,39 @@ data class EngineStatus(
     val modelError: String? = null,
     val frameIntervalMs: Double = 33.33,
     val abnormalLastRun: Boolean = false,
+    /** 目前工作階段含彩色預覽串流。 */
+    val colorPreview: Boolean = false,
+    /** 目前以 HDR（HEVC 10 位元 HLG）錄影。 */
+    val hdrActive: Boolean = false,
+    /** HDR 相關說明（例如已改用 SDR）；沒有為 null。 */
+    val hdrMessage: String? = null,
+    /** 實際幀率（快門比 1/FPS 長時小於設定的 FPS）。 */
+    val effectiveFps: Float = 60f,
+    /** 相機實測幀率（由 [frameIntervalMs] 換算）。 */
+    val cameraFps: Float = 0f,
+    /** 快門為 AUTO 時的實際曝光時間（奈秒）；否則為 null。 */
+    val autoExposureNs: Long? = null,
+    /** ISO 為 AUTO 時的實際 ISO；否則為 null。 */
+    val autoIso: Int? = null,
+)
+
+/** 線段疊圖：線段座標為分析影像座標（[analysisWidth]×[analysisHeight]）。彩色預覽時使用。 */
+class OverlayFrame(
+    val segments: List<LineSegment>,
+    val analysisWidth: Int,
+    val analysisHeight: Int,
+)
+
+/**
+ * 夜空一鍵最佳化的介面狀態。
+ * @property progress 0..1。
+ * @property result 完成時的（曝光時間奈秒, ISO）。
+ */
+data class NightOptUi(
+    val running: Boolean,
+    val progress: Float,
+    val message: String?,
+    val result: Pair<Long, Int>? = null,
 )
 
 /**

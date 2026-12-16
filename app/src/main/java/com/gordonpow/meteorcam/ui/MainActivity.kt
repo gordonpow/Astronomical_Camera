@@ -23,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -38,7 +41,9 @@ import com.gordonpow.meteorcam.ui.screens.MainScreen
 import com.gordonpow.meteorcam.ui.screens.OfflineScreen
 import com.gordonpow.meteorcam.ui.screens.SettingsScreen
 import com.gordonpow.meteorcam.ui.screens.TrainingScreen
+import com.gordonpow.meteorcam.ui.screens.VideoScanScreen
 import com.gordonpow.meteorcam.ui.theme.MeteorCamTheme
+import kotlinx.coroutines.launch
 
 private data class Tab(val route: String, val label: Int)
 
@@ -51,6 +56,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 前景（STARTED）時開啟即檢查一次，之後每 60 秒一次；進背景時協程取消
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { app.updateManager.foregroundLoop() }
+        }
         setContent {
             MeteorCamTheme {
                 AppRoot(
@@ -69,6 +78,11 @@ class MainActivity : ComponentActivity() {
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
         if (granted && !isDetecting()) engine.startPreview()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.updateManager.onActivityResumed(this)
     }
 
     override fun onStop() {
@@ -108,11 +122,14 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(app: MeteorApp, rotationDegrees: () -> Int, onDarkModeChange: (Boolean) -> Unit) {
     val settings by app.settingsRepository.settings.collectAsState(initial = AppSettings())
     val nav = rememberNavController()
+    UpdateDialog(app.updateManager)
     val tabs = buildList {
         add(Tab("detect", R.string.nav_detect))
         add(Tab("clips", R.string.nav_clips))
-        add(Tab("training", R.string.nav_training))
+        add(Tab("video", R.string.nav_video))
         add(Tab("settings", R.string.nav_settings))
+        // 訓練資料頁只在開發者模式顯示（2026-12-16 使用者決定不收集用戶資料）
+        if (settings.developerMode) add(Tab("training", R.string.nav_training))
         if (settings.developerMode) add(Tab("offline", R.string.nav_offline))
     }
     val backEntry by nav.currentBackStackEntryAsState()
@@ -156,6 +173,7 @@ private fun AppRoot(app: MeteorApp, rotationDegrees: () -> Int, onDarkModeChange
                     )
                 }
                 composable("clips") { ClipsScreen() }
+                composable("video") { VideoScanScreen() }
                 composable("training") { TrainingScreen(app.trainingStore, app.settingsRepository) }
                 composable("settings") { SettingsScreen(app.settingsRepository, app.engine) }
                 composable("offline") { OfflineScreen() }

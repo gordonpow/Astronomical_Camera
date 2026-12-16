@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -39,10 +40,21 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
+        // 遷移：舊版只有 manualExposure；新鍵不存在時，快門與 ISO 的自動 = !manualExposure
+        val legacyAuto = this[MANUAL_EXPOSURE]?.let { !it }
         return AppSettings(
-            manualExposure = this[MANUAL_EXPOSURE] ?: d.manualExposure,
+            shutterAuto = this[SHUTTER_AUTO] ?: legacyAuto ?: d.shutterAuto,
             exposureTimeNs = this[EXPOSURE_NS] ?: d.exposureTimeNs,
+            isoAuto = this[ISO_AUTO] ?: legacyAuto ?: d.isoAuto,
             iso = this[ISO] ?: d.iso,
+            evCompensation = this[EV_COMPENSATION] ?: d.evCompensation,
+            wbAuto = this[WB_AUTO] ?: d.wbAuto,
+            wbKelvin = this[WB_KELVIN] ?: d.wbKelvin,
+            wbPreset = this[WB_PRESET] ?: d.wbPreset,
+            focusAuto = this[FOCUS_AUTO] ?: d.focusAuto,
+            focusDiopters = this[FOCUS_DIOPTERS] ?: d.focusDiopters,
+            fps = this[FPS] ?: d.fps,
+            hdr = this[HDR] ?: d.hdr,
             bufferSeconds = this[BUFFER_SECONDS] ?: d.bufferSeconds,
             preSeconds = this[PRE_SECONDS] ?: d.preSeconds,
             postSeconds = this[POST_SECONDS] ?: d.postSeconds,
@@ -57,13 +69,24 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             bitrate = this[BITRATE] ?: d.bitrate,
             analysisWidth = this[ANALYSIS_WIDTH] ?: d.analysisWidth,
             developerMode = this[DEVELOPER_MODE] ?: d.developerMode,
+            autoUpdateCheck = this[AUTO_UPDATE_CHECK] ?: d.autoUpdateCheck,
+            skippedVersion = this[SKIPPED_VERSION] ?: d.skippedVersion,
         )
     }
 
     private fun androidx.datastore.preferences.core.MutablePreferences.write(s: AppSettings) {
-        this[MANUAL_EXPOSURE] = s.manualExposure
+        this[SHUTTER_AUTO] = s.shutterAuto
         this[EXPOSURE_NS] = s.exposureTimeNs
+        this[ISO_AUTO] = s.isoAuto
         this[ISO] = s.iso
+        this[EV_COMPENSATION] = s.evCompensation
+        this[WB_AUTO] = s.wbAuto
+        this[WB_KELVIN] = s.wbKelvin
+        this[WB_PRESET] = s.wbPreset
+        this[FOCUS_AUTO] = s.focusAuto
+        this[FOCUS_DIOPTERS] = s.focusDiopters
+        this[FPS] = s.fps
+        this[HDR] = s.hdr
         this[BUFFER_SECONDS] = s.bufferSeconds
         this[PRE_SECONDS] = s.preSeconds
         this[POST_SECONDS] = s.postSeconds
@@ -78,10 +101,23 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         this[BITRATE] = s.bitrate
         this[ANALYSIS_WIDTH] = s.analysisWidth
         this[DEVELOPER_MODE] = s.developerMode
+        this[AUTO_UPDATE_CHECK] = s.autoUpdateCheck
+        this[SKIPPED_VERSION] = s.skippedVersion
     }
 
     private companion object {
+        // 舊鍵，只用於遷移讀取，不再寫入
         val MANUAL_EXPOSURE = booleanPreferencesKey("manualExposure")
+        val SHUTTER_AUTO = booleanPreferencesKey("shutterAuto")
+        val ISO_AUTO = booleanPreferencesKey("isoAuto")
+        val EV_COMPENSATION = floatPreferencesKey("evCompensation")
+        val WB_AUTO = booleanPreferencesKey("wbAuto")
+        val WB_KELVIN = intPreferencesKey("wbKelvin")
+        val WB_PRESET = intPreferencesKey("wbPreset")
+        val FOCUS_AUTO = booleanPreferencesKey("focusAuto")
+        val FOCUS_DIOPTERS = floatPreferencesKey("focusDiopters")
+        val FPS = intPreferencesKey("fps")
+        val HDR = booleanPreferencesKey("hdr")
         val EXPOSURE_NS = longPreferencesKey("exposureTimeNs")
         val ISO = intPreferencesKey("iso")
         val BUFFER_SECONDS = intPreferencesKey("bufferSeconds")
@@ -99,6 +135,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val BITRATE = intPreferencesKey("bitrate")
         val ANALYSIS_WIDTH = intPreferencesKey("analysisWidth")
         val DEVELOPER_MODE = booleanPreferencesKey("developerMode")
+        val AUTO_UPDATE_CHECK = booleanPreferencesKey("autoUpdateCheck")
+        val SKIPPED_VERSION = stringPreferencesKey("skippedVersion")
         val DETECTION_RUNNING = booleanPreferencesKey("detectionRunning")
     }
 }

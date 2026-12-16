@@ -40,6 +40,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,7 +54,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.gordonpow.meteorcam.MeteorApp
 import com.gordonpow.meteorcam.R
+import com.gordonpow.meteorcam.camera.CameraCapabilities
+import com.gordonpow.meteorcam.camera.CameraMath
+import com.gordonpow.meteorcam.settings.AppSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.gordonpow.meteorcam.camera.computeOrientationHint
 import com.gordonpow.meteorcam.engine.DetectionService
 import com.gordonpow.meteorcam.engine.EngineMode
@@ -80,6 +90,12 @@ fun MainScreen(
     val context = LocalContext.current
     val status by engine.status.collectAsState()
     val frame by engine.preview.collectAsState()
+    val overlay by engine.overlay.collectAsState()
+    val textureInfo by engine.previewTexture.collectAsState()
+    val nightOpt by engine.nightOpt.collectAsState()
+    val repo = remember(context) { (context.applicationContext as MeteorApp).settingsRepository }
+    val settings by repo.settings.collectAsState(initial = AppSettings())
+    val scope = rememberCoroutineScope()
     val detecting = status.mode == EngineMode.DETECTING || status.mode == EngineMode.RECONNECTING
 
     var cameraGranted by remember { mutableStateOf(context.hasCamera()) }
@@ -114,10 +130,24 @@ fun MainScreen(
         return
     }
 
+    // 相機能力只讀一次（有相機權限後）；讀取可能耗時，放到背景執行緒
+    val caps by produceState<CameraCapabilities?>(null, cameraGranted) {
+        if (cameraGranted) value = withContext(Dispatchers.Default) { engine.capabilities }
+    }
+    // 首次取得能力時，設定的 FPS 不在支援清單內就用 defaultFps 校正（寫回一次）
+    LaunchedEffect(caps) {
+        val c = caps ?: return@LaunchedEffect
+        val current = repo.settings.first()
+        if (c.fpsOptions.isNotEmpty() && current.fps !in c.fpsOptions) {
+            val fixed = CameraMath.defaultFps(c.fpsOptions, current.fps)
+            repo.update { it.copy(fps = fixed) }
+        }
+    }
+
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val previewRotation = computeOrientationHint(engine.capabilities?.sensorOrientation ?: 90, rotationDegrees())
+    val previewRotation = computeOrientationHint(caps?.sensorOrientation ?: 90, rotationDegrees())
     val controls: @Composable (Modifier) -> Unit = { mod ->
-            Column(mod.verticalScroll(rememberScrollState())) {
+            Column(mod) {
                 StatusPanel(status)
                 if (notifDenied) Text(stringResource(R.string.notif_denied_hint), color = Color(0xFFE57373))
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,16 +180,47 @@ fun MainScreen(
         }
     }
 
+    val proControls: @Composable () -> Unit = {
+        ProControls(
+            settings = settings,
+            caps = caps,
+            status = status,
+            nightOpt = nightOpt,
+            detecting = detecting,
+            onUpdate = { t -> scope.launch { repo.update(t) } },
+            onNightStart = { engine.startNightOptimize() },
+            onNightCancel = { engine.cancelNightOptimize() },
+        )
+    }
+    val preview: @Composable (Modifier) -> Unit = { mod ->
+        PreviewArea(
+            frame = frame,
+            overlay = overlay,
+            textureInfo = textureInfo,
+            colorPreview = status.colorPreview,
+            detecting = detecting,
+            rotationDegrees = previewRotation,
+            onAttached = { engine.setPreviewAttached(it) },
+            modifier = mod,
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
         if (landscape) {
             Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PreviewPane(frame, previewRotation, Modifier.weight(1f).fillMaxHeight())
-                controls(Modifier.width(320.dp).fillMaxHeight())
+                preview(Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    proControls()
+                    controls(Modifier)
+                }
             }
         } else {
             Column(Modifier.fillMaxSize().padding(12.dp)) {
-                PreviewPane(frame, previewRotation, Modifier.fillMaxWidth().weight(1f).heightIn(min = 160.dp))
-                controls(Modifier)
+                preview(Modifier.fillMaxWidth().weight(1f).heightIn(min = 160.dp))
+                Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    proControls()
+                    controls(Modifier)
+                }
             }
         }
         if (dark) DarkOverlay { dark = false }

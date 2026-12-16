@@ -39,6 +39,14 @@ data class CameraMeta(
 )
 
 @Serializable
+data class SourceMeta(
+    /** 來源影片顯示名稱。 */
+    @SerialName("file") val file: String,
+    /** 片段第一個樣本在來源影片中的時間（毫秒）。 */
+    @SerialName("clip_start_ms") val clipStartMs: Long,
+)
+
+@Serializable
 data class ClipMetadata(
     @SerialName("file") val file: String,
     @SerialName("start_time") val startTime: String,
@@ -46,6 +54,8 @@ data class ClipMetadata(
     @SerialName("events") val events: List<EventMeta>,
     @SerialName("camera") val camera: CameraMeta,
     @SerialName("app_version") val appVersion: String,
+    /** 匯入影片剪出的片段才有；即時拍攝為 null。 */
+    @SerialName("source") val source: SourceMeta? = null,
 )
 
 private val metadataJson = Json {

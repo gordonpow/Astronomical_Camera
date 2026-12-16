@@ -1,5 +1,6 @@
 package com.gordonpow.meteorcam.encode
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
@@ -47,7 +48,7 @@ class ClipWriter(context: Context) {
             .getOrElse { return@withContext Result.failure(it) }
 
         val jsonUri = try {
-            writeJson(base, buildMetadata(fileName, durationMs).toJson())
+            writeClipJson(resolver, base, buildMetadata(fileName, durationMs).toJson())
         } catch (e: Exception) {
             Log.w(TAG, "寫入 JSON 失敗，保留影片：$fileName", e)
             null
@@ -111,26 +112,48 @@ class ClipWriter(context: Context) {
         }
     }
 
-    private fun writeJson(base: String, text: String): Uri? {
-        val values = ContentValues().apply {
-            put(MediaStore.Files.FileColumns.DISPLAY_NAME, "$base.json")
-            put(MediaStore.Files.FileColumns.MIME_TYPE, "application/json")
-            put(MediaStore.Files.FileColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/MeteorCam")
-        }
-        val uri = resolver.insert(MediaStore.Files.getContentUri("external"), values) ?: return null
-        try {
-            resolver.openOutputStream(uri, "wt").use { out ->
-                requireNotNull(out) { "無法開啟輸出串流" }
-                out.write(text.toByteArray(Charsets.UTF_8))
-            }
-        } catch (e: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw e
-        }
-        return uri
-    }
-
     private companion object {
         const val TAG = "ClipWriter"
     }
+}
+
+private const val JSON_TAG = "ClipWriter"
+
+/**
+ * 在 `Documents/MeteorCam` 寫入 `$base.json`。寫入前先刪除同名舊檔（刪不掉就忽略），
+ * 避免 MediaStore 自動改名而與影片主檔名對不上；插入後若實際檔名不同會記 log。
+ */
+internal fun writeClipJson(resolver: ContentResolver, base: String, text: String): Uri? {
+    val name = "$base.json"
+    val relPath = "${Environment.DIRECTORY_DOCUMENTS}/MeteorCam"
+    runCatching {
+        resolver.delete(
+            MediaStore.Files.getContentUri("external"),
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} = ? AND ${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?",
+            arrayOf(name, "$relPath%"),
+        )
+    }
+    val values = ContentValues().apply {
+        put(MediaStore.Files.FileColumns.DISPLAY_NAME, name)
+        put(MediaStore.Files.FileColumns.MIME_TYPE, "application/json")
+        put(MediaStore.Files.FileColumns.RELATIVE_PATH, relPath)
+    }
+    val uri = resolver.insert(MediaStore.Files.getContentUri("external"), values) ?: return null
+    try {
+        resolver.openOutputStream(uri, "wt").use { out ->
+            requireNotNull(out) { "無法開啟輸出串流" }
+            out.write(text.toByteArray(Charsets.UTF_8))
+        }
+    } catch (e: Exception) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw e
+    }
+    runCatching {
+        resolver.query(uri, arrayOf(MediaStore.Files.FileColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && c.getString(0) != name) {
+                Log.w(JSON_TAG, "JSON 檔名被改為 ${c.getString(0)}，預期 $name")
+            }
+        }
+    }
+    return uri
 }

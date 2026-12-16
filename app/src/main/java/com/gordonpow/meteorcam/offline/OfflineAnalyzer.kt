@@ -17,7 +17,10 @@ import com.gordonpow.meteorcam.detect.MeteorClassifier
 import com.gordonpow.meteorcam.detect.RejectReason
 import com.gordonpow.meteorcam.detect.TrackerConfig
 import com.gordonpow.meteorcam.detect.TrackerOutput
+import com.gordonpow.meteorcam.encode.SegmentMeta
+import com.gordonpow.meteorcam.engine.analysisToVideoScale
 import com.gordonpow.meteorcam.engine.decideCandidate
+import com.gordonpow.meteorcam.engine.scaleSegments
 import com.gordonpow.meteorcam.settings.AppSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +43,14 @@ data class OfflineEvent(
     val accepted: Boolean?,
     /** 繁體中文：持續太久／影格太少／軌跡太短；候選事件為 null。 */
     val rejectReason: String?,
+    /** 事件結束時間（秒）。 */
+    val endSec: Double = 0.0,
+    /** 候選事件的線段（影片像素座標）；被否決的事件為空。 */
+    val segments: List<SegmentMeta> = emptyList(),
+    val peakBrightness: Float = 0f,
+    val mlSkipped: Boolean = false,
+    /** 候選事件的 AI 輸入縮圖（224x224 灰階，row-major）；沒有影像時為 null。 */
+    val preview: ByteArray? = null,
 )
 
 /** 離線分析報告。[error] 不為 null 時代表分析失敗，其餘欄位僅供參考。 */
@@ -54,6 +65,11 @@ data class OfflineReport(
     val meetsRealtime: Boolean,
     val modelAvailable: Boolean,
     val error: String? = null,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    /** 影片時長（微秒）；format 沒有時用最後影格 pts。 */
+    val durationUs: Long = 0,
+    val rotationDegrees: Int = 0,
 ) {
     /** 通過追蹤器的候選事件數（accepted 不為 null）。 */
     val candidateCount: Int get() = events.count { it.accepted != null }
@@ -114,6 +130,11 @@ class OfflineAnalyzer(context: Context) {
         var firstTs = -1L
         var lastTs = 0L
         val modelAvailable = classifier.isAvailable
+        var lastImageWidth = 0
+        var lastGrayCols = 0
+        var videoWidth = 0
+        var videoHeight = 0
+        var rotationDegrees = 0
 
         // 事件 id -> 開始時間與最近更新（供被否決事件使用）
         class Track(val startNs: Long) {
@@ -143,6 +164,7 @@ class OfflineAnalyzer(context: Context) {
                                 mlScore = null,
                                 accepted = null,
                                 rejectReason = reasonText(o.reason),
+                                endSec = (t?.lastNs ?: 0L) / 1e9,
                             ),
                         )
                     }
@@ -161,6 +183,14 @@ class OfflineAnalyzer(context: Context) {
                                 mlScore = score,
                                 accepted = decision.aiAccepted,
                                 rejectReason = null,
+                                endSec = e.endNs / 1e9,
+                                segments = scaleSegments(
+                                    e.segments.map { it.segment },
+                                    analysisToVideoScale(lastImageWidth, lastGrayCols),
+                                ),
+                                peakBrightness = e.peakBrightness.toFloat(),
+                                mlSkipped = decision.mlSkipped,
+                                preview = img?.roiGray,
                             ),
                         )
                     }
@@ -182,6 +212,9 @@ class OfflineAnalyzer(context: Context) {
             extractor.selectTrack(track)
             val mime = format.getString(MediaFormat.KEY_MIME)!!
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+            rotationDegrees = if (format.containsKey(MediaFormat.KEY_ROTATION)) {
+                runCatching { format.getInteger(MediaFormat.KEY_ROTATION) }.getOrDefault(0)
+            } else 0
             if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
                 formatFps = runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toDouble() }
                     .recoverCatching { format.getFloat(MediaFormat.KEY_FRAME_RATE).toDouble() }
@@ -234,6 +267,10 @@ class OfflineAnalyzer(context: Context) {
                                     "bufCap=${plane.buffer.capacity()} codec=${dec.name} outFmt=${dec.outputFormat}",
                             )
                         }
+                        val crop = image.cropRect
+                        val imgW = if (crop.width() > 0) crop.width() else image.width
+                        val imgH = if (crop.height() > 0) crop.height() else image.height
+                        if (videoWidth == 0) { videoWidth = imgW; videoHeight = imgH }
                         val t0 = System.nanoTime()
                         estimator.addTimestamp(ts)
                         val interval = estimator.frameIntervalMs
@@ -242,6 +279,8 @@ class OfflineAnalyzer(context: Context) {
                             trackerMinLine = detector.minLineLengthPx
                             tracker.updateConfig(TrackerConfig(trackerMinLine, s.maxEventMs.toLong(), s.minFrames))
                         }
+                        lastImageWidth = imgW
+                        lastGrayCols = r.gray.cols()
                         val outs = tracker.process(ts, if (r.globalChange) emptyList() else r.segments, interval)
                         frameLog?.invoke(r, outs)
                         // 全域變化或暖機時的差分不可疊進事件累積圖，改傳全 0
@@ -297,6 +336,10 @@ class OfflineAnalyzer(context: Context) {
                 processingFps = stats.processingFps,
                 meetsRealtime = stats.meetsRealtime,
                 modelAvailable = modelAvailable,
+                videoWidth = videoWidth,
+                videoHeight = videoHeight,
+                durationUs = if (durationUs > 0) durationUs else lastTs / 1000L,
+                rotationDegrees = rotationDegrees,
             )
         } catch (e: CancellationException) {
             throw e

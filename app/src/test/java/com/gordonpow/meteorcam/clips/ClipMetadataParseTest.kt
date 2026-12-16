@@ -48,4 +48,13 @@ class ClipMetadataParseTest {
         assertNull(parseClipMetadata(""))
         assertNull(parseClipMetadata("{\"file\": 1}"))
     }
+
+    @Test
+    fun 舊JSON沒有source仍可解析() {
+        val old = sample.toJson().lines().filterNot { it.contains("\"source\"") }.joinToString("\n")
+            .replace("\"app_version\": \"1.0\",", "\"app_version\": \"1.0\"")
+        val parsed = parseClipMetadata(old)
+        assertNotNull(parsed)
+        assertNull(parsed!!.source)
+    }
 }

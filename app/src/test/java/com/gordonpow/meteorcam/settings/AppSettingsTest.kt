@@ -7,9 +7,18 @@ class AppSettingsTest {
     @Test
     fun 預設值符合規格() {
         val s = AppSettings()
-        assertEquals(true, s.manualExposure)
-        assertEquals(33_333_333L, s.exposureTimeNs)
+        assertEquals(false, s.shutterAuto)
+        assertEquals(16_666_667L, s.exposureTimeNs)
+        assertEquals(false, s.isoAuto)
         assertEquals(1600, s.iso)
+        assertEquals(0f, s.evCompensation, 0f)
+        assertEquals(true, s.wbAuto)
+        assertEquals(4500, s.wbKelvin)
+        assertEquals(0, s.wbPreset)
+        assertEquals(false, s.focusAuto)
+        assertEquals(0f, s.focusDiopters, 0f)
+        assertEquals(60, s.fps)
+        assertEquals(false, s.hdr)
         assertEquals(3, s.bufferSeconds)
         assertEquals(2, s.preSeconds)
         assertEquals(2, s.postSeconds)
@@ -91,5 +100,38 @@ class AppSettingsTest {
         assertEquals(4, AppSettings(bufferSeconds = 3, preSeconds = 2).ringRetentionSeconds)
         assertEquals(10, AppSettings(bufferSeconds = 10, preSeconds = 2).ringRetentionSeconds)
         assertEquals(12, AppSettings(bufferSeconds = 10, preSeconds = 10).ringRetentionSeconds)
+    }
+
+    @Test
+    fun 專業模式新欄位被驗證() {
+        val low = AppSettings(evCompensation = -9f, wbKelvin = 100, focusDiopters = -1f, fps = 1).validated()
+        assertEquals(-3f, low.evCompensation, 0f)
+        assertEquals(2500, low.wbKelvin)
+        assertEquals(0f, low.focusDiopters, 0f)
+        assertEquals(24, low.fps)
+        val high = AppSettings(evCompensation = 9f, wbKelvin = 99_999, focusDiopters = 99f, fps = 120).validated()
+        assertEquals(3f, high.evCompensation, 0f)
+        assertEquals(10_000, high.wbKelvin)
+        assertEquals(20f, high.focusDiopters, 0f)
+        assertEquals(60, high.fps)
+    }
+
+    @Test
+    fun ev取最近的三分之一() {
+        assertEquals(1f / 3f, AppSettings(evCompensation = 0.4f).validated().evCompensation, 1e-6f)
+        assertEquals(-2f / 3f, AppSettings(evCompensation = -0.7f).validated().evCompensation, 1e-6f)
+    }
+
+    @Test
+    fun 色溫取最近的一百() {
+        assertEquals(4600, AppSettings(wbKelvin = 4560).validated().wbKelvin)
+        assertEquals(4500, AppSettings(wbKelvin = 4540).validated().wbKelvin)
+    }
+
+    @Test
+    fun fps吸附到最近的選項() {
+        assertEquals(30, AppSettings(fps = 29).validated().fps)
+        assertEquals(24, AppSettings(fps = 25).validated().fps)
+        assertEquals(60, AppSettings(fps = 50).validated().fps)
     }
 }

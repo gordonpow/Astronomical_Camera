@@ -9,6 +9,7 @@
     <string name="nav_clips">片段</string>
     <string name="nav_training">訓練資料</string>
     <string name="nav_settings">設定</string>
+    <string name="nav_video">影片</string>
     <string name="nav_offline">離線測試</string>
 
     <!-- 共用 -->
@@ -47,10 +48,6 @@
 
     <!-- 設定 -->
     <string name="settings_apply_next">下次開始偵測時生效</string>
-    <string name="settings_manual_exposure">手動曝光</string>
-    <string name="settings_exposure">曝光時間：%1$s</string>
-    <string name="settings_exposure_long_warn">長曝光會降低幀率，可能漏掉短暫流星</string>
-    <string name="settings_iso">ISO：%1$d</string>
     <string name="settings_buffer">緩衝秒數：%1$d 秒</string>
     <string name="settings_pre">事件前保留：%1$d 秒</string>
     <string name="settings_post">事件後保留：%1$d 秒</string>
@@ -87,6 +84,7 @@
     <string name="clips_filter_meteor_only">只看 AI 判為流星</string>
     <string name="clips_empty_filtered">沒有 AI 判為流星的片段</string>
     <string name="clips_duration">長度 %1$.1f 秒</string>
+    <string name="clips_source">來源：%1$s</string>
     <string name="clips_events">事件 %1$d 個</string>
     <string name="clips_delete_title">刪除片段</string>
     <string name="clips_delete_message">確定要刪除「%1$s」嗎？此動作無法復原。</string>
@@ -133,4 +131,94 @@
     <string name="offline_ai_unjudged">AI：未判斷</string>
     <string name="offline_track_rejected">追蹤否決（%1$s）</string>
     <string name="offline_dash">—</string>
+
+    <!-- 影片分頁 -->
+    <string name="video_pick">選擇影片</string>
+    <string name="video_cancel">取消</string>
+    <string name="video_clear">清除清單</string>
+    <string name="video_blocked">即時偵測中，無法分析影片</string>
+    <string name="video_export">匯出勾選（%1$d）</string>
+    <string name="video_select_all">全選</string>
+    <string name="video_select_none">全不選</string>
+    <string name="video_exporting">正在匯出 %1$d／%2$d</string>
+    <string name="video_status_waiting">等待中</string>
+    <string name="video_status_analyzing">分析中 %1$d%%</string>
+    <string name="video_status_done">完成｜候選 %1$d／AI 流星 %2$d</string>
+    <string name="video_status_failed">失敗：%1$s</string>
+    <string name="video_status_cancelled">已取消</string>
+    <string name="video_no_candidates">沒有偵測到流星候選</string>
+    <string name="video_event_line">開始 %1$s／持續 %2$d ms</string>
+    <string name="video_ai_meteor">AI：流星 %1$.2f</string>
+    <string name="video_ai_rejected">AI：否決 %1$.2f</string>
+    <string name="video_ai_unjudged">AI：未判斷</string>
+    <string name="video_exported">已匯出</string>
+    <string name="video_exported_silent">已匯出（無聲）</string>
+    <string name="video_exporting_item">匯出中…</string>
+    <string name="video_export_failed">匯出失敗：%1$s</string>
+
+    <!-- 相機頁專業模式（T-4 會再補充其他 pro_ 字串） -->
+    <string name="pro_auto">AUTO</string>
+    <string name="pro_on">開</string>
+    <string name="pro_off">關</string>
+    <string name="pro_wb_preset">預設模式</string>
+    <string name="pro_chip_shutter">快門</string>
+    <string name="pro_chip_iso">ISO</string>
+    <string name="pro_chip_ev">EV</string>
+    <string name="pro_chip_wb">白平衡</string>
+    <string name="pro_chip_focus">對焦</string>
+    <string name="pro_chip_fps">FPS</string>
+    <string name="pro_chip_hdr">HDR</string>
+    <string name="pro_shutter_value">快門 %1$s</string>
+    <string name="pro_iso_value">ISO %1$d</string>
+    <string name="pro_ev_value">曝光補償 %1$s EV</string>
+    <string name="pro_ev_disabled">快門或 ISO 設為 AUTO 時才可調</string>
+    <string name="pro_ev_unsupported">此手機不支援曝光補償</string>
+    <string name="pro_wb_kelvin">色溫 %1$d K</string>
+    <string name="pro_wb_daylight">日光</string>
+    <string name="pro_wb_cloudy">陰天</string>
+    <string name="pro_wb_incandescent">白熾燈</string>
+    <string name="pro_wb_fluorescent">螢光燈</string>
+    <string name="pro_focus_value">對焦距離 %1$s</string>
+    <string name="pro_focus_infinity">無限遠 ∞</string>
+    <string name="pro_focus_fixed">此手機為定焦鏡頭，不能調整對焦</string>
+    <string name="pro_fps_actual">實際 %1$d fps</string>
+    <string name="pro_fps_detecting">偵測中不能變更 FPS</string>
+    <string name="pro_hdr_label">HDR 錄影（10 位元 HLG）</string>
+    <string name="pro_hdr_detecting">偵測中不能切換 HDR</string>
+    <string name="pro_night_optimize">夜空最佳化</string>
+    <string name="pro_night_running">最佳化中…</string>
+    <string name="pro_night_cancel">取消</string>
+    <string name="pro_night_result">已套用：快門 %1$s、ISO %2$d</string>
+    <string name="pro_night_unavailable">偵測中或此手機沒有手動感光元件時不能使用</string>
+    <string name="pro_gray_only_detecting">此手機偵測中只能顯示灰階預覽</string>
+    <string name="pro_summary">相機參數：快門 %1$s、%2$s、白平衡 %3$s、對焦 %4$s、%5$d fps、HDR %6$s</string>
+    <string name="pro_adjust_on_camera_page">請在相機頁調整</string>
+
+    <!-- 自動更新 -->
+    <string name="update_available_title">有新版本 v%1$s</string>
+    <string name="update_current_version">目前版本 %1$s</string>
+    <string name="update_download_size">下載大小約 %1$.1f MB</string>
+    <string name="update_action_update">更新</string>
+    <string name="update_action_later">稍後</string>
+    <string name="update_action_skip">略過此版本</string>
+    <string name="update_downloading">下載更新中</string>
+    <string name="update_installing_title">已開啟安裝畫面</string>
+    <string name="update_installing_text">請在系統安裝畫面完成更新。若畫面已關閉，可按「重新安裝」。</string>
+    <string name="update_reinstall">重新安裝</string>
+    <string name="update_close">關閉</string>
+    <string name="update_failed_title">更新失敗</string>
+    <string name="update_permission_title">需要允許安裝</string>
+    <string name="update_permission_text">更新需要由本 APP 開啟系統安裝畫面，請在設定中允許「安裝不明應用程式」，返回後會繼續安裝。</string>
+    <string name="update_go_settings">前往設定</string>
+    <string name="update_signature_title">無法直接更新</string>
+    <string name="update_signature_text">新版的簽章與目前安裝的不同，無法直接更新。請先解除安裝目前版本，再安裝新版（片段檔案不受影響）。</string>
+    <string name="update_open_page">開啟下載頁</string>
+    <string name="update_section_title">更新</string>
+    <string name="update_settings_current">目前版本：%1$s</string>
+    <string name="update_settings_last_check">上次檢查：%1$s</string>
+    <string name="update_never_checked">尚未檢查</string>
+    <string name="update_last_error">上次檢查失敗：%1$s</string>
+    <string name="update_check_now">立即檢查</string>
+    <string name="update_checking">檢查中…</string>
+    <string name="update_auto_check">自動檢查更新</string>
 </resources>

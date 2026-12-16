@@ -36,8 +36,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.gordonpow.meteorcam.MeteorApp
 import com.gordonpow.meteorcam.R
 import com.gordonpow.meteorcam.camera.CameraCapabilities
+import com.gordonpow.meteorcam.camera.CameraMath
 import com.gordonpow.meteorcam.detect.MeteorClassifier
 import com.gordonpow.meteorcam.detect.ModelSource
 import com.gordonpow.meteorcam.engine.MeteorEngine
@@ -46,6 +48,9 @@ import com.gordonpow.meteorcam.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import androidx.compose.ui.platform.LocalLocale
 import kotlin.math.roundToInt
 
 /** 設定畫面：AppSettings 全部欄位，寫入一律經 [SettingsRepository.update]。 */
@@ -88,9 +93,10 @@ fun SettingsScreen(repo: SettingsRepository, engine: MeteorEngine) {
         Column(
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
-            CameraSection(settings, caps, ::update)
+            CameraSection(settings, caps)
             RecordingSection(settings, ::update)
             DetectionSection(settings, ::update)
+            UpdateSection(settings.autoUpdateCheck) { v -> update { it.copy(autoUpdateCheck = v) } }
             SwitchRow(stringResource(R.string.settings_collect_training), settings.collectTrainingData) { v ->
                 update { it.copy(collectTrainingData = v) }
             }
@@ -158,42 +164,27 @@ private fun LicenseDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun CameraSection(s: AppSettings, caps: CameraCapabilities?, update: ((AppSettings) -> AppSettings) -> Unit) {
-    // caps 為 null（尚未開過相機）時維持可調
-    val manualOk = caps?.manualSensorSupported != false
-    SwitchRow(stringResource(R.string.settings_manual_exposure), s.manualExposure, enabled = manualOk) { v ->
-        update { it.copy(manualExposure = v) }
+private fun CameraSection(s: AppSettings, caps: CameraCapabilities?) {
+    // 曝光、白平衡、對焦、FPS、HDR 都改到相機頁調整，這裡只顯示目前值
+    val auto = stringResource(R.string.pro_auto)
+    val shutter = if (s.shutterAuto) auto else CameraMath.shutterLabel(s.exposureTimeNs)
+    val iso = if (s.isoAuto) auto else "ISO ${s.iso}"
+    val wb = when {
+        s.wbAuto -> auto
+        s.wbPreset != 0 -> stringResource(R.string.pro_wb_preset)
+        else -> "${s.wbKelvin}K"
     }
-    if (!manualOk) {
+    val focus = if (s.focusAuto) auto else CameraMath.focusLabel(s.focusDiopters)
+    val hdr = stringResource(if (s.hdr) R.string.pro_on else R.string.pro_off)
+    Text(stringResource(R.string.pro_summary, shutter, iso, wb, focus, s.fps, hdr))
+    Text(
+        stringResource(R.string.pro_adjust_on_camera_page),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.secondary,
+    )
+    if (caps?.manualSensorSupported == false) {
         Text(stringResource(R.string.manual_unsupported), color = MaterialTheme.colorScheme.secondary)
     }
-    val (expMin, expMax) = intersectSliderRange(
-        AppSettings.MIN_EXPOSURE_NS.toDouble(), AppSettings.MAX_EXPOSURE_NS.toDouble(),
-        caps?.exposureRangeNs?.first?.toDouble(), caps?.exposureRangeNs?.last?.toDouble(),
-    )
-    LogSlider(
-        label = { stringResource(R.string.settings_exposure, formatExposure(it.toLong())) },
-        value = s.exposureTimeNs.toDouble(),
-        min = expMin,
-        max = expMax,
-        enabled = s.manualExposure && manualOk,
-        onCommit = { v -> update { it.copy(exposureTimeNs = v.toLong()) } },
-    )
-    if (s.exposureTimeNs > 100_000_000L) {
-        Text(stringResource(R.string.settings_exposure_long_warn), color = MaterialTheme.colorScheme.secondary)
-    }
-    val (isoMin, isoMax) = intersectSliderRange(
-        AppSettings.MIN_ISO.toDouble(), AppSettings.MAX_ISO.toDouble(),
-        caps?.isoRange?.first?.toDouble(), caps?.isoRange?.last?.toDouble(),
-    )
-    LogSlider(
-        label = { stringResource(R.string.settings_iso, it.roundToInt()) },
-        value = s.iso.toDouble(),
-        min = isoMin,
-        max = isoMax,
-        enabled = s.manualExposure && manualOk,
-        onCommit = { v -> update { it.copy(iso = v.roundToInt()) } },
-    )
 }
 
 @Composable
@@ -270,4 +261,34 @@ private fun DetectionSection(s: AppSettings, update: ((AppSettings) -> AppSettin
         value = s.storageStopMb, range = AppSettings.STORAGE_STOP_MB_RANGE, step = 100,
         onCommit = { v -> update { it.copy(storageStopMb = v) } },
     )
+}
+
+@Composable
+private fun UpdateSection(autoCheck: Boolean, onAutoCheckChange: (Boolean) -> Unit) {
+    val manager = (LocalContext.current.applicationContext as MeteorApp).updateManager
+    val st by manager.state.collectAsState()
+    Text(
+        stringResource(R.string.update_section_title),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 16.dp),
+    )
+    Text(stringResource(R.string.update_settings_current, manager.currentVersion))
+    val last = if (st.lastCheckMillis == 0L) {
+        stringResource(R.string.update_never_checked)
+    } else {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", LocalLocale.current.platformLocale).format(Date(st.lastCheckMillis))
+    }
+    Text(stringResource(R.string.update_settings_last_check, last), style = MaterialTheme.typography.bodySmall)
+    st.lastError?.let {
+        Text(
+            stringResource(R.string.update_last_error, it),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    Button(onClick = manager::manualCheck, enabled = !st.checking, modifier = Modifier.padding(top = 8.dp)) {
+        Text(stringResource(if (st.checking) R.string.update_checking else R.string.update_check_now))
+    }
+    st.manualResult?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    SwitchRow(stringResource(R.string.update_auto_check), autoCheck, onChange = onAutoCheckChange)
 }

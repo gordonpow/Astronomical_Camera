@@ -2,14 +2,17 @@ package com.gordonpow.meteorcam.encode
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
+import com.gordonpow.meteorcam.settings.AppSettings
 
 /**
- * H.264 Surface 輸入編碼器。輸出在自己的 HandlerThread 以非同步回呼取得，
+ * Surface 輸入編碼器：SDR 為 H.264；[hdr] 為 true 時是 HEVC Main10（HLG、BT.2020）。
+ * 輸出在自己的 HandlerThread 以非同步回呼取得，
  * 每個樣本複製成不可變的 [EncodedSample] 後交給 [Listener]。
  */
 class VideoEncoder(
@@ -17,6 +20,9 @@ class VideoEncoder(
     private val height: Int,
     private val bitrate: Int,
     private val fps: Int = 30,
+    val hdr: Boolean = false,
+    /** HDR 用的編碼器名稱（支援 HEVC Main10 者）；null 時以 MIME 類型挑選。 */
+    private val hdrEncoderName: String? = null,
     private val listener: Listener,
 ) {
     interface Listener {
@@ -27,7 +33,8 @@ class VideoEncoder(
 
     private val thread = HandlerThread("VideoEncoder").also { it.start() }
     private val handler = Handler(thread.looper)
-    private val codec: MediaCodec = MediaCodec.createEncoderByType(MIME)
+    private val mime: String = if (hdr) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+    private val codec: MediaCodec = createCodec()
 
     /** 編碼器輸入 Surface，給 Camera2 輸出使用。 */
     val inputSurface: Surface
@@ -93,13 +100,24 @@ class VideoEncoder(
 
     init {
         try {
-            val format = MediaFormat.createVideoFormat(MIME, width, height).apply {
+            val effectiveBitrate = if (hdr) {
+                (bitrate * HDR_BITRATE_FACTOR).toInt().coerceAtMost(AppSettings.MAX_BITRATE)
+            } else {
+                bitrate
+            }
+            val format = MediaFormat.createVideoFormat(mime, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                setInteger(MediaFormat.KEY_BIT_RATE, effectiveBitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                if (hdr) {
+                    setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+                    setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+                    setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
+                    setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                }
                 val cbrOk = try {
-                    codec.codecInfo.getCapabilitiesForType(MIME)
+                    codec.codecInfo.getCapabilitiesForType(mime)
                         .encoderCapabilities
                         .isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
                 } catch (e: Exception) {
@@ -120,6 +138,21 @@ class VideoEncoder(
             thread.quitSafely()
             throw e
         }
+    }
+
+    private fun createCodec(): MediaCodec {
+        if (hdr) {
+            val name = hdrEncoderName
+            return if (name != null) MediaCodec.createByCodecName(name)
+            else MediaCodec.createEncoderByType(mime)
+        }
+        val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+        }
+        val name = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format) }.getOrNull()
+        return if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createEncoderByType(mime)
     }
 
     @Synchronized
@@ -158,7 +191,7 @@ class VideoEncoder(
 
     private companion object {
         const val TAG = "VideoEncoder"
-        const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+        const val HDR_BITRATE_FACTOR = 1.25
         const val DRAIN_TIMEOUT_MS = 500L
     }
 }

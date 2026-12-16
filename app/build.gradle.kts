@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -26,9 +28,27 @@ android {
         }
     }
 
+    // release 金鑰設定檔路徑放在使用者層級的 ~/.gradle/gradle.properties（meteorcam.keystoreProperties），不進 repo
+    val keystorePropsFile = providers.gradleProperty("meteorcam.keystoreProperties").orNull?.let { file(it) }
+    val hasReleaseKey = keystorePropsFile != null && keystorePropsFile.isFile
+    if (hasReleaseKey) {
+        val props = Properties().apply { keystorePropsFile!!.inputStream().use { load(it) } }
+        signingConfigs {
+            create("release") {
+                storeFile = file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+    } else {
+        logger.warn("未設定 release 金鑰，release 建置不簽章")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("release")
         }
     }
 

@@ -212,6 +212,9 @@ private fun ClipRow(
                 color = if (ai.verdict == AiVerdict.REJECTED) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurface,
             )
+            item.metadata?.source?.let {
+                Text(stringResource(R.string.clips_source, it.file), style = MaterialTheme.typography.bodySmall)
+            }
             if (item.metadata != null) {
                 Text(stringResource(R.string.clips_events, events.size), style = MaterialTheme.typography.bodySmall)
             }
