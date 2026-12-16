@@ -16,11 +16,14 @@
 
 ### 已發布
 
+- v0.3.1（commit `9a67347`、`65290fd`、`a2eb831`，tag `v0.3.1`）：影片分頁事件片段預覽、相機參數預設全自動。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.1
 - v0.3.0（commit `36079c1`、`c1de3df`、`f4c9dfa`，tag `v0.3.0`）：預覽方向修正、分段錄影、片段預覽、偵測門檻、YOLO 複查、AGPL-3.0。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.0
 - v0.2.0（commit `f289eb5`、`d911b48`，tag `v0.2.0`）：影片匯入偵測、相機專業模式、APP 內自動更新；正式金鑰簽章。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.2.0
 - **v0.1.0 預覽版**（2026-12-16，commit `1678722`）：下方所列全部功能。GitHub Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.1.0（附 debug APK，標為 pre-release）。
 
 ### 已實作未 commit
+
+（無；以下兩項已含於 v0.3.1）
 
 - **相機參數預設全自動**（2026-12-16）：快門、ISO、白平衡、對焦預設 AUTO；以一次性旗標 `settingsMigratedV3` 讓已安裝者也切成 AUTO 一次，之後可自行改回手動。建置通過、lint 0 Error。
 - **影片分頁事件片段預覽**（2026-12-16）：點事件列開啟對話框，循環播放來源影片中事件前後（pre／post 秒）的片段，可暫停、拖動，勾選與清單同步；播放器抽成共用 `VideoPlayerPane`，片段頁沿用。建置通過、lint 0 Error；未在裝置上播放驗證。
@@ -135,4 +138,5 @@
 - **使用者同意發布 v0.3.0**：三個 commit 推到 `main`；建立 v0.3.0 正式版（Latest），附 `MeteorCam-v0.3.0.apk`（165 MB，`CN=MeteorCam` 簽章，GitHub digest 與本機 SHA-256 一致），`releases/latest` 已可取得，v0.2.0 的自動更新應會提示。
 - **使用者說明「影片分頁要片段影片預覽，不是只有圖」**：新增事件片段預覽（見上）。
 - **使用者要求相機參數預設都用自動**：已改預設並遷移既有安裝（見上）。
+- **使用者同意發布 v0.3.1**：已推送並建立正式版（Latest），附 `MeteorCam-v0.3.1.apk`（165 MB，`CN=MeteorCam` 簽章，digest 一致）。
 
