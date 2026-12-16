@@ -103,9 +103,17 @@ private fun TextureView.applyState(state: PreviewState) {
     if (surfaceTexture !== info.texture) setSurfaceTexture(info.texture)
     // 掛上 TextureView 後可能被改回視圖大小，所以每次都重設
     info.texture.setDefaultBufferSize(info.width, info.height)
+    // 相機服務已依感光元件方向替預覽緩衝設定轉向（SurfaceTexture 的 transform），
+    // TextureView 顯示的內容已轉到裝置自然方向，所以這裡只補償顯示旋轉，
+    // 緩衝寬高也要依感光元件方向對調（2026-12-16 實機發現畫面被轉了兩次）。
+    val sensor = info.sensorOrientation
+    val swapped = sensor % 180 != 0
+    val bufW = if (swapped) info.height else info.width
+    val bufH = if (swapped) info.width else info.height
+    val extraRotation = ((state.rotation - sensor) % 360 + 360) % 360
     val m = Matrix()
     m.setValues(
-        previewTransform(width.toFloat(), height.toFloat(), info.width.toFloat(), info.height.toFloat(), state.rotation),
+        previewTransform(width.toFloat(), height.toFloat(), bufW.toFloat(), bufH.toFloat(), extraRotation),
     )
     setTransform(m)
 }
