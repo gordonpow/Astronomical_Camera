@@ -16,10 +16,17 @@ import com.gordonpow.meteorcam.detect.FrameResult
 import com.gordonpow.meteorcam.detect.MeteorClassifier
 import com.gordonpow.meteorcam.detect.RejectReason
 import com.gordonpow.meteorcam.detect.TrackerConfig
+import com.gordonpow.meteorcam.detect.YoloRecheck
 import com.gordonpow.meteorcam.detect.TrackerOutput
 import com.gordonpow.meteorcam.encode.SegmentMeta
+import com.gordonpow.meteorcam.engine.FloodGuard
+import com.gordonpow.meteorcam.engine.RecheckReason
+import com.gordonpow.meteorcam.engine.RecheckRunner
+import com.gordonpow.meteorcam.engine.unjudged
 import com.gordonpow.meteorcam.engine.analysisToVideoScale
-import com.gordonpow.meteorcam.engine.decideCandidate
+import com.gordonpow.meteorcam.engine.boxTooLarge
+import com.gordonpow.meteorcam.engine.floodRejected
+import com.gordonpow.meteorcam.engine.saveDecision
 import com.gordonpow.meteorcam.engine.scaleSegments
 import com.gordonpow.meteorcam.settings.AppSettings
 import kotlinx.coroutines.CancellationException
@@ -29,6 +36,7 @@ import kotlinx.coroutines.withContext
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Scalar
+import kotlin.coroutines.coroutineContext
 import kotlin.math.ceil
 
 /** 離線分析的單一事件（含被否決的事件）。 */
@@ -49,6 +57,12 @@ data class OfflineEvent(
     val segments: List<SegmentMeta> = emptyList(),
     val peakBrightness: Float = 0f,
     val mlSkipped: Boolean = false,
+    /** YOLO 複查判出的類別名稱；沒有為 null。 */
+    val recheckClass: String? = null,
+    /** MobileNet 背景過濾的背景機率；沒有跑為 null。 */
+    val pBackground: Float? = null,
+    /** AI 複查否決或未判斷的原因（RecheckReason 的小寫名稱，與片段 JSON 的 reject_reason 相同）；通過為 null。 */
+    val aiRejectReason: String? = null,
     /** 候選事件的 AI 輸入縮圖（224x224 灰階，row-major）；沒有影像時為 null。 */
     val preview: ByteArray? = null,
 )
@@ -121,7 +135,13 @@ class OfflineAnalyzer(context: Context) {
         val tracker = EventTracker(TrackerConfig(trackerMinLine, s.maxEventMs.toLong(), s.minFrames))
         val accumulator = EventAccumulator()
         val classifier = MeteorClassifier(app)
+        val yolo = YoloRecheck(app)
+        val runner = RecheckRunner(classifier, yolo)
+        val floodGuard = FloodGuard()
         val zeroMat = Mat()
+        val stretched = Mat()
+        var fullRange = false
+        var rangeChecked = false
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         val events = ArrayList<OfflineEvent>()
@@ -129,7 +149,7 @@ class OfflineAnalyzer(context: Context) {
         var formatFps = 0.0
         var firstTs = -1L
         var lastTs = 0L
-        val modelAvailable = classifier.isAvailable
+        val modelAvailable = classifier.isAvailable || yolo.isAvailable
         var lastImageWidth = 0
         var lastGrayCols = 0
         var videoWidth = 0
@@ -144,7 +164,7 @@ class OfflineAnalyzer(context: Context) {
         }
         val tracks = HashMap<Long, Track>()
 
-        fun handle(outs: List<TrackerOutput>, images: List<com.gordonpow.meteorcam.detect.EventImages>) {
+        suspend fun handle(outs: List<TrackerOutput>, images: List<com.gordonpow.meteorcam.detect.EventImages>) {
             for (o in outs) {
                 when (o) {
                     is TrackerOutput.Started -> tracks[o.id] = Track(o.timestampNs)
@@ -171,9 +191,17 @@ class OfflineAnalyzer(context: Context) {
                     is TrackerOutput.Candidate -> {
                         val e = o.event
                         val img = images.firstOrNull { it.eventId == e.id }
-                        // 與即時管線相同：沒有模型（score == null）視為接受
-                        val score = img?.let { classifier.classify(it.roiGray) }
-                        val decision = decideCandidate(score, s.aiThreshold, s.keepRejectedClips)
+                        // 與即時管線相同：洪水防護 → MobileNet 背景過濾 → YOLO；沒有判斷出結果視為接受（未判斷）
+                        coroutineContext.ensureActive()
+                        val flood = floodGuard.onCandidate(e.startNs / 1_000_000L) ||
+                            boxTooLarge(e.bbox.right - e.bbox.left, e.bbox.bottom - e.bbox.top, lastGrayCols)
+                        val result = when {
+                            flood -> floodRejected()
+                            img == null -> unjudged(RecheckReason.NO_STACK)
+                            else -> runner.run(img, e.bbox, s.aiThreshold)
+                        }
+                        val decision = saveDecision(result, s.keepRejectedClips)
+                        val score = result.score
                         events.add(
                             OfflineEvent(
                                 id = e.id,
@@ -190,6 +218,9 @@ class OfflineAnalyzer(context: Context) {
                                 ),
                                 peakBrightness = e.peakBrightness.toFloat(),
                                 mlSkipped = decision.mlSkipped,
+                                recheckClass = result.cls,
+                                pBackground = result.pBackground,
+                                aiRejectReason = result.reason?.jsonName,
                                 preview = img?.roiGray,
                             ),
                         )
@@ -292,7 +323,19 @@ class OfflineAnalyzer(context: Context) {
                             zeroMat
                         } else r.diff
                         val raw = if (r.globalChange || r.warmingUp) null else r.raw
-                        val images = accumulator.onFrame(diff, raw, outs, interval)
+                        var recheck = if (r.globalChange || r.warmingUp) null else r.recheckGray
+                        if (!rangeChecked) {
+                            // 解碼輸出不是全範圍（含沒有提供）時，Y 值為 16..235，複查疊加要拉伸成 0..255
+                            rangeChecked = true
+                            val fmt = runCatching { dec.outputFormat }.getOrNull()
+                            fullRange = fmt != null && fmt.containsKey(MediaFormat.KEY_COLOR_RANGE) &&
+                                fmt.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
+                        }
+                        if (recheck != null && !fullRange) {
+                            recheck.convertTo(stretched, CvType.CV_8U, 255.0 / 219.0, -16.0 * 255.0 / 219.0)
+                            recheck = stretched
+                        }
+                        val images = accumulator.onFrame(diff, raw, outs, interval, recheck, ts)
                         handle(outs, images)
                         frameNanos.add(System.nanoTime() - t0)
                         if (durationUs > 0) {
@@ -316,7 +359,7 @@ class OfflineAnalyzer(context: Context) {
                     if (zeroMat.empty()) {
                         // 沒有可用尺寸時無法累積；此時不可能有進行中的事件
                     } else {
-                        handle(outs, accumulator.onFrame(zeroMat, null, outs, estimator.frameIntervalMs))
+                        handle(outs, accumulator.onFrame(zeroMat, null, outs, estimator.frameIntervalMs, null, lastTs))
                     }
                 }
             }
@@ -352,7 +395,9 @@ class OfflineAnalyzer(context: Context) {
             runCatching { accumulator.releaseAll() }
             runCatching { detector.release() }
             runCatching { zeroMat.release() }
+            runCatching { stretched.release() }
             runCatching { classifier.close() }
+            runCatching { yolo.close() }
         }
     }
 

@@ -104,7 +104,7 @@ def detect(path, Mms=120):
         g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY); h = int(round(g.shape[0] * 640 / g.shape[1]))
         b = cv2.GaussianBlur(cv2.resize(g, (640, h), interpolation=cv2.INTER_AREA), (3, 3), 0)
         if tr is None:
-            tr = Tracker(0.05 * min(640, h))
+            tr = Tracker(0.04 * min(640, h))  # 與 APP 預設 minLineFraction 0.04 一致
         t = i * iv; i += 1
         if len(hist) < K:
             hist.append(b); tr.process(t, [], iv); continue
@@ -115,7 +115,7 @@ def detect(path, Mms=120):
         dq.append(d); dq = dq[-M:]; acc = np.max(np.stack(dq), axis=0)
         m, sd = cv2.meanStdDev(acc); thr = max(12, m[0][0] + 4 * sd[0][0])
         _, bn = cv2.threshold(acc, thr, 255, cv2.THRESH_BINARY); op = cv2.morphologyEx(bn, cv2.MORPH_OPEN, kern)
-        L = cv2.HoughLinesP(op, 1, np.pi / 180, 15, minLineLength=0.05 * min(640, h), maxLineGap=4)
+        L = cv2.HoughLinesP(op, 1, np.pi / 180, 8, minLineLength=0.02 * min(640, h), maxLineGap=4)  # 票數 8、單段門檻為軌跡門檻一半，與 FrameDetector 一致
         segs = [] if L is None else [tuple(map(float, x)) for x in L.reshape(-1, 4)]
         segs = sorted(segs, key=lambda s: -math.hypot(s[2] - s[0], s[3] - s[1])); kept = []
         for sg in segs:

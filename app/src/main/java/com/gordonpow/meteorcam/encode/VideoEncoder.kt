@@ -100,14 +100,10 @@ class VideoEncoder(
 
     init {
         try {
-            val effectiveBitrate = if (hdr) {
-                (bitrate * HDR_BITRATE_FACTOR).toInt().coerceAtMost(AppSettings.MAX_BITRATE)
-            } else {
-                bitrate
-            }
+            val bitrateUsed = effectiveBitrate(bitrate, hdr)
             val format = MediaFormat.createVideoFormat(mime, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, effectiveBitrate)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrateUsed)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 if (hdr) {
@@ -191,7 +187,12 @@ class VideoEncoder(
 
     private companion object {
         const val TAG = "VideoEncoder"
-        const val HDR_BITRATE_FACTOR = 1.25
         const val DRAIN_TIMEOUT_MS = 500L
     }
 }
+
+private const val HDR_BITRATE_FACTOR = 1.25
+
+/** 編碼器實際使用的位元率：HDR（HEVC）為設定值的 1.25 倍，不超過上限。 */
+fun effectiveBitrate(bitrate: Int, hdr: Boolean): Int =
+    if (hdr) (bitrate * HDR_BITRATE_FACTOR).toInt().coerceAtMost(AppSettings.MAX_BITRATE) else bitrate

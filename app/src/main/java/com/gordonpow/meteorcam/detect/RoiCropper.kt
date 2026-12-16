@@ -60,6 +60,18 @@ object RoiCropper {
         return RoiRect(floor(cx - side / 2.0).toInt(), floor(cy - side / 2.0).toInt(), side)
     }
 
+    /** 同 [cropAndResize]，來源為列優先的灰階位元組（[w]×[h]）。 */
+    fun cropAndResize(gray: ByteArray, w: Int, h: Int, bbox: BoundingBox): ByteArray {
+        require(gray.size == w * h) { "灰階資料長度須為 ${w * h}" }
+        val m = Mat(h, w, CvType.CV_8UC1)
+        try {
+            m.put(0, 0, gray)
+            return cropAndResize(m, bbox)
+        } finally {
+            m.release()
+        }
+    }
+
     /**
      * 從 [stack]（CV_8UC1）裁出 ROI，超出影像的部分補 0，縮成 224x224 後回傳位元組（列優先）。
      * side 小於 224 用 INTER_LINEAR，否則 INTER_AREA。

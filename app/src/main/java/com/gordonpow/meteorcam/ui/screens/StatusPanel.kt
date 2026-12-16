@@ -12,9 +12,9 @@ import com.gordonpow.meteorcam.R
 import com.gordonpow.meteorcam.engine.EngineMode
 import com.gordonpow.meteorcam.engine.EngineStatus
 
-/** 引擎狀態列（AC-3）：模式、幀率、計數、模型狀態、錯誤與停止原因。 */
+/** 引擎狀態列（AC-3）：模式、幀率、計數、模型狀態、洪水提示、（開發者模式）YOLO 推論毫秒數、錯誤與停止原因。 */
 @Composable
-fun StatusPanel(status: EngineStatus, modifier: Modifier = Modifier) {
+fun StatusPanel(status: EngineStatus, modifier: Modifier = Modifier, developerMode: Boolean = false) {
     val modeText = stringResource(
         when (status.mode) {
             EngineMode.IDLE -> R.string.mode_idle
@@ -41,6 +41,16 @@ fun StatusPanel(status: EngineStatus, modifier: Modifier = Modifier) {
             stringResource(if (status.modelAvailable) R.string.model_loaded else R.string.model_missing),
             style = MaterialTheme.typography.bodySmall,
         )
+        if (status.floodActive) {
+            Text(
+                stringResource(R.string.status_flood),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+        if (developerMode) {
+            Text(stringResource(R.string.status_yolo_ms, status.lastYoloMs), style = MaterialTheme.typography.bodySmall)
+        }
         status.errorMessage?.let {
             Text(stringResource(R.string.status_error, it), color = MaterialTheme.colorScheme.secondary)
         }

@@ -19,13 +19,13 @@ class AppSettingsTest {
         assertEquals(0f, s.focusDiopters, 0f)
         assertEquals(60, s.fps)
         assertEquals(false, s.hdr)
-        assertEquals(3, s.bufferSeconds)
+        assertEquals(1, s.segmentMinutes)
         assertEquals(2, s.preSeconds)
         assertEquals(2, s.postSeconds)
-        assertEquals(0.05f, s.minLineFraction, 0f)
+        assertEquals(0.04f, s.minLineFraction, 0f)
         assertEquals(3000, s.maxEventMs)
         assertEquals(3, s.minFrames)
-        assertEquals(0.4f, s.aiThreshold, 0f)
+        assertEquals(0.25f, s.aiThreshold, 0f)
         assertEquals(true, s.keepRejectedClips)
         assertEquals(false, s.collectTrainingData)
         assertEquals(15, s.batteryStopPercent)
@@ -39,13 +39,13 @@ class AppSettingsTest {
     @Test
     fun 過小值被限制到下限() {
         val s = AppSettings(
-            exposureTimeNs = 1, iso = -5, bufferSeconds = 0, preSeconds = -1, postSeconds = -1,
+            exposureTimeNs = 1, iso = -5, segmentMinutes = 0, preSeconds = -1, postSeconds = -1,
             minLineFraction = 0f, maxEventMs = 0, minFrames = 0, aiThreshold = -1f,
             batteryStopPercent = -1, storageStopMb = 0, bitrate = 0, analysisWidth = 0,
         ).validated()
         assertEquals(1_000_000L, s.exposureTimeNs)
         assertEquals(AppSettings.MIN_ISO, s.iso)
-        assertEquals(1, s.bufferSeconds)
+        assertEquals(1, s.segmentMinutes)
         assertEquals(0, s.preSeconds)
         assertEquals(0, s.postSeconds)
         assertEquals(0.01f, s.minLineFraction, 0f)
@@ -61,16 +61,16 @@ class AppSettingsTest {
     @Test
     fun 過大值被限制到上限() {
         val s = AppSettings(
-            exposureTimeNs = Long.MAX_VALUE, iso = Int.MAX_VALUE, bufferSeconds = 99,
+            exposureTimeNs = Long.MAX_VALUE, iso = Int.MAX_VALUE, segmentMinutes = 99,
             preSeconds = 99, postSeconds = 99, minLineFraction = 5f, maxEventMs = 99_999,
             minFrames = 99, aiThreshold = 2f, batteryStopPercent = 99, storageStopMb = 99_999,
             bitrate = Int.MAX_VALUE, analysisWidth = 5000,
         ).validated()
         assertEquals(250_000_000L, s.exposureTimeNs)
         assertEquals(AppSettings.MAX_ISO, s.iso)
-        assertEquals(10, s.bufferSeconds)
-        assertEquals(10, s.preSeconds)
-        assertEquals(10, s.postSeconds)
+        assertEquals(10, s.segmentMinutes)
+        assertEquals(30, s.preSeconds)
+        assertEquals(30, s.postSeconds)
         assertEquals(0.3f, s.minLineFraction, 0f)
         assertEquals(10_000, s.maxEventMs)
         assertEquals(10, s.minFrames)
@@ -82,9 +82,11 @@ class AppSettingsTest {
     }
 
     @Test
-    fun preSeconds超過bufferSeconds會被限制() {
-        val s = AppSettings(bufferSeconds = 4, preSeconds = 8).validated()
-        assertEquals(4, s.preSeconds)
+    fun 前後保留秒數上限為30且不超過分段長度() {
+        val s = AppSettings(segmentMinutes = 1, preSeconds = 45, postSeconds = 45).validated()
+        assertEquals(30, s.preSeconds)
+        assertEquals(30, s.postSeconds)
+        assertEquals(30, AppSettings(preSeconds = 30).validated().preSeconds)
     }
 
     @Test
@@ -92,15 +94,8 @@ class AppSettingsTest {
         assertEquals(480, AppSettings(analysisWidth = 410).validated().analysisWidth)
         assertEquals(640, AppSettings(analysisWidth = 600).validated().analysisWidth)
         assertEquals(960, AppSettings(analysisWidth = 820).validated().analysisWidth)
-        assertEquals(320, AppSettings(analysisWidth = 100).validated().analysisWidth)
     }
 
-    @Test
-    fun ringRetentionSeconds取較大者() {
-        assertEquals(4, AppSettings(bufferSeconds = 3, preSeconds = 2).ringRetentionSeconds)
-        assertEquals(10, AppSettings(bufferSeconds = 10, preSeconds = 2).ringRetentionSeconds)
-        assertEquals(12, AppSettings(bufferSeconds = 10, preSeconds = 10).ringRetentionSeconds)
-    }
 
     @Test
     fun 專業模式新欄位被驗證() {

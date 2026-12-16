@@ -98,4 +98,23 @@ class EngineHelpersTest {
         val d = decideCandidate(null, 0.4f, keepRejected = false)
         assertEquals(CandidateDecision(aiAccepted = true, save = true, mlSkipped = true), d)
     }
+
+    @Test
+    fun 分段預留空間_SDR() {
+        // 8 Mbps × 60 秒 ÷ 8 = 60 MB（十進位），6 段
+        assertEquals(8_000_000L * 60 / 8 * 6, segmentReserveBytes(8_000_000, false, 1))
+        assertEquals(8_000_000L * 600 / 8 * 6, segmentReserveBytes(8_000_000, false, 10))
+    }
+
+    @Test
+    fun 分段預留空間_HDR乘上係數且不超過上限() {
+        assertEquals(10_000_000L * 60 / 8 * 6, segmentReserveBytes(8_000_000, true, 1))
+        assertEquals(20_000_000L * 60 / 8 * 6, segmentReserveBytes(20_000_000, true, 1))
+    }
+
+    @Test
+    fun 空間不足訊息以MB進位() {
+        assertEquals("儲存空間不足，至少需要 1 MB", insufficientStorageMessage(1))
+        assertEquals("儲存空間不足，至少需要 2 MB", insufficientStorageMessage(1_048_577L))
+    }
 }

@@ -1,0 +1,13 @@
+{
+ "width": 960,
+ "height": 540,
+ "box": [
+  265.5,
+  190.5,
+  297.0,
+  255.0
+ ],
+ "python_class": "METEOR",
+ "python_score": 0.9321961402893066,
+ "note": "1000027876.mp4 唯一候選的 960 寬灰階疊加圖（recheck_port.py 匯出），box 為疊加圖座標 [x1,y1,x2,y2]"
+}

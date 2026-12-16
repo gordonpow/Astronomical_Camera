@@ -43,6 +43,9 @@ data class DetectorConfig(
  * @property gray 模糊後的目前影格（CV_8UC1，分析影像大小）。
  * @property raw 縮到分析寬度、未模糊的灰階目前影格（CV_8UC1，分析影像大小）；生命週期與 [gray] 相同，
  *   供 AI 分類使用（來源寬度 ≤ 分析寬度時就是來源影像本身）。
+ * @property recheckGray 以 INTER_AREA 縮到寬 min(960, 來源寬)、未模糊的灰階目前影格（CV_8UC1），供 YOLO 複查疊加；
+ *   生命週期同 [raw]（寬度與分析寬度相同時是 [raw] 本身，來源寬度不超過 960 時是來源影像本身）。
+ *   全域變化與暖機時仍會產生，是否使用由累積器的呼叫端決定。
  */
 class FrameResult(
     val timestampNs: Long,
@@ -53,6 +56,7 @@ class FrameResult(
     val gray: Mat,
     val raw: Mat,
     val scaleToSource: Float,
+    val recheckGray: Mat? = null,
 )
 
 /**
@@ -74,6 +78,7 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
     private var blurBytes = ByteArray(0)
     private val src = Mat()
     private val small = Mat()
+    private val recheckSmall = Mat()
     private val blur = Mat()
     private val ref = Mat()
     private val diff = Mat()
@@ -118,7 +123,7 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
     fun release() {
         if (released) return
         released = true
-        src.release(); small.release(); blur.release(); ref.release(); diff.release()
+        src.release(); small.release(); recheckSmall.release(); blur.release(); ref.release(); diff.release()
         bin.release(); opened.release(); lines.release(); kernel.release()
         meanMat.release(); stdMat.release()
         for (m in ring) m.release()
@@ -144,6 +149,7 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
             Imgproc.resize(src, small, Size(anaW.toDouble(), anaH.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
             small
         }
+        val recheck = recheckFor(cur)
         // 步驟 1：3x3 高斯模糊
         Imgproc.GaussianBlur(cur, blur, Size(3.0, 3.0), 0.0)
 
@@ -151,7 +157,7 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
         val k = historyK(frameIntervalMs)
         if (ringCount < k) {
             pushHistory()
-            return FrameResult(timestampNs, emptyList(), false, true, diff, blur, cur, scale)
+            return FrameResult(timestampNs, emptyList(), false, true, diff, blur, cur, scale, recheck)
         }
         ref.setTo(org.opencv.core.Scalar(0.0))
         for (i in 0 until k) {
@@ -170,7 +176,7 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
         val fraction = Core.countNonZero(opened).toDouble() / (anaW.toDouble() * anaH)
         if (fraction > config.globalChangeFraction) {
             reset()
-            return FrameResult(timestampNs, emptyList(), true, false, diff, blur, cur, scale)
+            return FrameResult(timestampNs, emptyList(), true, false, diff, blur, cur, scale, recheck)
         }
 
         // 步驟 4.5：差分累積。真實流星每張畫面移動的距離常短於最短線長，
@@ -193,7 +199,9 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
         Imgproc.morphologyEx(bin, opened, Imgproc.MORPH_OPEN, kernel)
 
         // 步驟 6：機率式霍夫線段
-        Imgproc.HoughLinesP(opened, lines, 1.0, Math.PI / 180.0, 15, minLineLengthPx.toDouble(), 4.0)
+        // 單段線段只要求軌跡門檻的一半、票數 8：短而快的流星在 120 ms 累積窗內只有 12～17 px，
+        // 原本 15 票加上完整門檻會全部漏掉（2026-12-16 使用者 4K 實拍影片）；整段軌跡長度仍由追蹤器把關。
+        Imgproc.HoughLinesP(opened, lines, 1.0, Math.PI / 180.0, HOUGH_VOTES, (minLineLengthPx * SEGMENT_LENGTH_FACTOR).toDouble(), 4.0)
         val raw = ArrayList<FloatArray>()
         if (lines.rows() > 0) {
             val data = IntArray(lines.rows() * 4)
@@ -219,7 +227,17 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
 
         pushHistory()
         // 步驟 9
-        return FrameResult(timestampNs, segments, false, false, diff, blur, cur, scale)
+        return FrameResult(timestampNs, segments, false, false, diff, blur, cur, scale, recheck)
+    }
+
+    /** 複查用的灰階：寬 min(960, 來源寬)，不模糊；寬度已相同時不重複縮放。 */
+    private fun recheckFor(cur: Mat): Mat {
+        val rw = min(RECHECK_WIDTH, srcW)
+        if (rw == anaW) return cur
+        if (rw == srcW) return src
+        val rh = max(1, Math.round(srcH.toFloat() * rw / srcW))
+        Imgproc.resize(src, recheckSmall, Size(rw.toDouble(), rh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+        return recheckSmall
     }
 
     private fun historyK(frameIntervalMs: Double): Int {
@@ -339,3 +357,12 @@ class FrameDetector(config: DetectorConfig = DetectorConfig()) {
         return peak
     }
 }
+
+/** YOLO 複查疊加圖的寬度上限（像素）。 */
+private const val RECHECK_WIDTH = 960
+
+/** 霍夫線段最少票數。 */
+private const val HOUGH_VOTES = 8
+
+/** 單段線段最短長度相對於軌跡門檻（minLineLengthPx）的比例。 */
+private const val SEGMENT_LENGTH_FACTOR = 0.5f

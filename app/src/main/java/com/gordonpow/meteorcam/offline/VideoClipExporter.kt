@@ -1,6 +1,5 @@
 package com.gordonpow.meteorcam.offline
 
-import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -8,12 +7,11 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Log
 import com.gordonpow.meteorcam.encode.CameraMeta
 import com.gordonpow.meteorcam.encode.ClipMetadata
 import com.gordonpow.meteorcam.encode.EventMeta
+import com.gordonpow.meteorcam.encode.MediaStoreVideo
 import com.gordonpow.meteorcam.encode.SourceMeta
 import com.gordonpow.meteorcam.encode.formatIsoTime
 import com.gordonpow.meteorcam.encode.toJson
@@ -129,17 +127,10 @@ class VideoClipExporter(context: Context) {
             val videoDate = parseVideoDate(readVideoDate(source))
             val dateTaken = (videoDate ?: System.currentTimeMillis()) + syncUs / 1000L
             val expectedName = importedClipBaseName(sourceName, eventStartUs) + ".mp4"
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, expectedName)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/MeteorCam")
-                put(MediaStore.Video.Media.DATE_TAKEN, dateTaken)
-                put(MediaStore.Video.Media.IS_PENDING, 1)
-            }
-            val inserted = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            val inserted = MediaStoreVideo.insertPending(resolver, expectedName, dateTaken)
                 ?: throw ExportFailure("無法建立 MediaStore 項目")
             uri = inserted
-            val actualName = queryDisplayName(inserted) ?: expectedName
+            val actualName = MediaStoreVideo.queryDisplayName(resolver, inserted) ?: expectedName
 
             var audioDropped = false
             var lastVideoPtsUs = 0L
@@ -222,11 +213,7 @@ class VideoClipExporter(context: Context) {
                 m.release()
                 muxer = null
             }
-            resolver.update(
-                inserted,
-                ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
-                null, null,
-            )
+            MediaStoreVideo.finish(resolver, inserted)
             uri = null // 已完成，之後不再清理
 
             val base = actualName.removeSuffix(".mp4")
@@ -243,6 +230,9 @@ class VideoClipExporter(context: Context) {
                         mlScore = event.mlScore,
                         mlSkipped = event.mlSkipped,
                         accepted = event.accepted == true,
+                        recheckClass = event.recheckClass,
+                        pBackground = event.pBackground,
+                        rejectReason = event.aiRejectReason,
                     ),
                 ),
                 camera = CameraMeta(
@@ -276,14 +266,8 @@ class VideoClipExporter(context: Context) {
     private fun cleanup(muxer: MediaMuxer?, started: Boolean, uri: Uri?) {
         runCatching { if (started) muxer?.stop() }
         runCatching { muxer?.release() }
-        uri?.let { runCatching { resolver.delete(it, null, null) } }
+        uri?.let { MediaStoreVideo.discard(resolver, it) }
     }
-
-    private fun queryDisplayName(uri: Uri): String? = runCatching {
-        resolver.query(uri, arrayOf(MediaStore.Video.Media.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }
-    }.getOrNull()
 
     private fun readVideoDate(source: Uri): String? {
         val r = MediaMetadataRetriever()

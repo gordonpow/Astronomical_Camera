@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gordonpow.meteorcam.R
+import com.gordonpow.meteorcam.clips.AiResult
 import com.gordonpow.meteorcam.clips.AiVerdict
 import com.gordonpow.meteorcam.clips.ClipItem
 import com.gordonpow.meteorcam.clips.ClipRepository
@@ -65,7 +66,7 @@ import java.time.format.DateTimeFormatter
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
 
-/** 片段列表：縮圖、時間、長度、AI 判斷與最高分、事件數；可只看 AI 判為流星的片段；點擊播放，可刪除。 */
+/** 片段列表：縮圖、時間、長度、AI 判斷與最高分、事件數；可只看 AI 判為流星的片段；點擊在頁內預覽播放，可刪除。 */
 @Composable
 fun ClipsScreen() {
     val context = LocalContext.current
@@ -79,6 +80,8 @@ fun ClipsScreen() {
     var onlyMeteor by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<ClipItem?>(null) }
     var consentItem by remember { mutableStateOf<ClipItem?>(null) }
+    // 目前在頁內預覽的片段
+    var previewItem by remember { mutableStateOf<ClipItem?>(null) }
 
     fun refresh() {
         scope.launch { items = repo.list() }
@@ -111,7 +114,7 @@ fun ClipsScreen() {
         }
     }
 
-    fun play(item: ClipItem) {
+    fun openExternal(item: ClipItem) {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(item.uri, "video/mp4")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -145,11 +148,19 @@ fun ClipsScreen() {
             } else {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     items(list.orEmpty(), key = { it.uri.toString() }) { item ->
-                        ClipRow(item, repo, thumbs, onPlay = { play(item) }, onDelete = { confirmDelete = item })
+                        ClipRow(item, repo, thumbs, onPlay = { previewItem = item }, onDelete = { confirmDelete = item })
                     }
                 }
             }
         }
+    }
+
+    previewItem?.let { item ->
+        ClipPlayerDialog(
+            item = item,
+            onOpenExternal = { openExternal(item) },
+            onDismiss = { previewItem = null },
+        )
     }
 
     confirmDelete?.let { item ->
@@ -203,11 +214,7 @@ private fun ClipRow(
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                when (ai.verdict) {
-                    AiVerdict.METEOR -> stringResource(R.string.clips_ai_meteor, ai.bestScore ?: 0f)
-                    AiVerdict.REJECTED -> stringResource(R.string.clips_ai_rejected, ai.bestScore ?: 0f)
-                    AiVerdict.UNJUDGED -> stringResource(R.string.clips_ai_unjudged)
-                },
+                aiVerdictText(ai),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (ai.verdict == AiVerdict.REJECTED) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurface,
@@ -221,4 +228,12 @@ private fun ClipRow(
         }
         TextButton(onClick = onDelete) { Text(stringResource(R.string.delete)) }
     }
+}
+
+/** AI 判斷的顯示文字（片段列與預覽對話框共用）。 */
+@Composable
+internal fun aiVerdictText(ai: AiResult): String = when (ai.verdict) {
+    AiVerdict.METEOR -> stringResource(R.string.clips_ai_meteor, ai.bestScore ?: 0f)
+    AiVerdict.REJECTED -> stringResource(R.string.clips_ai_rejected, ai.bestScore ?: 0f)
+    AiVerdict.UNJUDGED -> stringResource(R.string.clips_ai_unjudged)
 }

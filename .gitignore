@@ -17,3 +17,6 @@ local.properties
 # 原生建置暫存
 .externalNativeBuild/
 .cxx/
+
+# Python 快取
+__pycache__/

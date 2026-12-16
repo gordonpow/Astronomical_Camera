@@ -75,4 +75,30 @@ class SettingsRepositoryMigrationTest {
         assertEquals(true, s.focusAuto)
         assertEquals(true, s.shutterAuto)
     }
+
+    @Test
+    fun AI門檻舊預設0點4遷移為新預設() = withRepo { repo, store ->
+        store.edit { it[androidx.datastore.preferences.core.floatPreferencesKey("aiThreshold")] = 0.4f }
+        assertEquals(0.25f, repo.settings.first().aiThreshold, 0f)
+    }
+
+    @Test
+    fun AI門檻自訂值保留() = withRepo { repo, store ->
+        store.edit { it[androidx.datastore.preferences.core.floatPreferencesKey("aiThreshold")] = 0.6f }
+        assertEquals(0.6f, repo.settings.first().aiThreshold, 0f)
+    }
+
+    @Test
+    fun 最短線長舊預設0點05遷移為新預設() = withRepo { repo, store ->
+        store.edit { it[androidx.datastore.preferences.core.floatPreferencesKey("minLineFraction")] = 0.05f }
+        assertEquals(0.04f, repo.settings.first().minLineFraction, 0f)
+    }
+
+    @Test
+    fun 遷移旗標寫入後使用者可設回舊預設值() = withRepo { repo, _ ->
+        repo.update { it.copy(aiThreshold = 0.4f, minLineFraction = 0.05f) }
+        val s = repo.settings.first()
+        assertEquals(0.4f, s.aiThreshold, 0f)
+        assertEquals(0.05f, s.minLineFraction, 0f)
+    }
 }

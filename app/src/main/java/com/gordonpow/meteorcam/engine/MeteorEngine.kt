@@ -3,6 +3,9 @@ package com.gordonpow.meteorcam.engine
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaFormat
+import android.os.Environment
+import android.os.Process
+import android.os.StatFs
 import android.os.SystemClock
 import android.util.Log
 import com.gordonpow.meteorcam.camera.AnalysisFrame
@@ -21,56 +24,68 @@ import com.gordonpow.meteorcam.detect.FrameDetector
 import com.gordonpow.meteorcam.detect.FrameRateEstimator
 import com.gordonpow.meteorcam.detect.FrameResult
 import com.gordonpow.meteorcam.detect.MeteorClassifier
+import com.gordonpow.meteorcam.detect.CandidateEvent
 import com.gordonpow.meteorcam.detect.TrackerConfig
+import com.gordonpow.meteorcam.detect.YoloRecheck
 import com.gordonpow.meteorcam.detect.TrackerOutput
 import com.gordonpow.meteorcam.encode.CameraMeta
-import com.gordonpow.meteorcam.encode.ClipAssembler
-import com.gordonpow.meteorcam.encode.ClipToWrite
-import com.gordonpow.meteorcam.encode.ClipWriter
-import com.gordonpow.meteorcam.encode.EncodedRingBuffer
+import com.gordonpow.meteorcam.encode.ClipPlanner
+import com.gordonpow.meteorcam.encode.ClipRange
+import com.gordonpow.meteorcam.encode.Segment
+import com.gordonpow.meteorcam.encode.SegmentClipper
 import com.gordonpow.meteorcam.encode.EncodedSample
+import com.gordonpow.meteorcam.encode.SegmentRecorder
 import com.gordonpow.meteorcam.encode.VideoEncoder
 import com.gordonpow.meteorcam.settings.AppSettings
 import com.gordonpow.meteorcam.settings.SettingsRepository
 import com.gordonpow.meteorcam.training.TrainingSampleStore
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.opencv.android.Utils
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock as withJavaLock
 import kotlin.math.roundToInt
 
 /**
- * 程序層級的偵測引擎：串起相機、偵測管線、編碼器、片段組裝與寫檔。
+ * 程序層級的偵測引擎：串起相機、偵測管線、編碼器、分段錄影與片段剪輯。
  *
  * 執行緒模型：
- * - 相機執行緒：[CameraController.Listener.onFrame] 同步跑偵測、追蹤、累積與分類（持有 [pipelineLock]）。
+ * - 相機執行緒：[CameraController.Listener.onFrame] 同步跑偵測、追蹤與累積（持有 [pipelineLock]）；
+ *   候選的 AI 複查（MobileNet 背景過濾 + YOLO）不在此執行緒，改送進複查佇列。
+ * - 複查 worker：專屬單一執行緒（背景優先權），依序處理候選並送出 [ClipCommand.Decision]；
+ *   佇列滿時多出的候選標為未判斷（QUEUE_FULL）。
  * - 編碼執行緒：只把樣本 trySend 進 [ClipCommand] 通道，永不阻塞。
- * - 片段執行緒（`Dispatchers.Default.limitedParallelism(1)`）：唯一碰 [EncodedRingBuffer] 與 [ClipAssembler] 的協程。
- * - IO 協程：[ClipWriter] 寫檔、訓練樣本儲存。
+ * - 片段執行緒（`Dispatchers.Default.limitedParallelism(1)`）：唯一碰 [SegmentRecorder] 與 [ClipPlanner] 的協程。
+ * - 剪片 worker（IO）：單一協程，依序用 [SegmentClipper] 從分段檔剪出片段並寫檔；訓練樣本儲存也在 IO。
  * - 控制序列：start／stop 在單一平行度的調度器上以 [control] 互斥鎖依序執行。
  */
 class MeteorEngine(
@@ -83,6 +98,13 @@ class MeteorEngine(
     private val controlDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val clipDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val control = Mutex()
+    private val recheckExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            r.run()
+        }, "recheck-worker").also { it.isDaemon = true }
+    }
+    private val recheckDispatcher = recheckExecutor.asCoroutineDispatcher()
 
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -121,6 +143,9 @@ class MeteorEngine(
     private var tracker = EventTracker(TrackerConfig(minLineLengthPx = detector.minLineLengthPx))
     private val accumulator = EventAccumulator()
     private val classifier = MeteorClassifier(app)
+    private val yolo = YoloRecheck(app)
+    private val recheckRunner = RecheckRunner(classifier, yolo)
+    private val floodGuard = FloodGuard()
     private val zeroMat = Mat()
     private val rgbaMat = Mat()
     private val previewBitmaps = arrayOfNulls<Bitmap>(2)
@@ -178,6 +203,19 @@ class MeteorEngine(
     @Volatile private var clipChannel: Channel<ClipCommand>? = null
     private var clipJob: Job? = null
     @Volatile private var orientationDegrees = 0
+
+    // ---- YOLO 複查（佇列與 worker 隨偵測工作階段建立與結束） ----
+    @Volatile private var recheckChannel: Channel<RecheckJob>? = null
+    private var recheckWorker: Job? = null
+    /** 目前偵測工作階段編號；worker 送出決策時，編號不符（已停止或換工作階段）就丟棄。 */
+    private val sessionNo = AtomicInteger(0)
+    /** 已送出複查但尚未有決定的事件（id → 工作），停止時逾時的要補送 TIMEOUT 決策。 */
+    private val pendingJobs = ConcurrentHashMap<Long, RecheckJob>()
+    /** 洪水提示顯示到這個 elapsedRealtime（毫秒）。 */
+    @Volatile private var floodUntilMs = 0L
+
+    /** 編碼器代數：每建立一個編碼器 +1；備援編碼器的輸出格式不同，分段不可跨代數接合。 */
+    private val encoderGen = AtomicInteger(0)
 
     private val cameraListener = object : CameraController.Listener {
         override fun onFrame(frame: AnalysisFrame) = handleFrame(frame)
@@ -259,8 +297,10 @@ class MeteorEngine(
 
     /** 使用者匯入新模型後呼叫。 */
     fun reloadModel() {
-        pipelineLock.withJavaLock { classifier.reload() }
-        publishModelStatus()
+        scope.launch(Dispatchers.IO) {
+            classifier.reload()
+            publishModelStatus()
+        }
     }
 
     /** UI 顯示非正常結束提示後呼叫。 */
@@ -280,8 +320,27 @@ class MeteorEngine(
         orientationDegrees = caps?.orientationHint(displayRotationDegrees) ?: 0
         val manualSensor = caps?.manualSensorSupported == true
 
-        val channel = Channel<ClipCommand>(Channel.UNLIMITED)
+        // 上一次的片段工作還在跑（例如停止時正在剪片）就等它結束，避免兩個工作階段互踩分段資料夾
+        clipJob?.join()
+        clipJob = null
+
+        // AC-7：預留 SEGMENT_RESERVE_COUNT 段的空間，空間不足就不開始
         val hdrWanted = s.hdr && caps?.hdr?.available == true
+        val reserve = segmentReserveBytes(s.bitrate, hdrWanted, s.segmentMinutes)
+        @Suppress("DEPRECATION")
+        val free = runCatching { StatFs(Environment.getExternalStorageDirectory().path).availableBytes }
+            .getOrDefault(Long.MAX_VALUE)
+        val needed = s.storageStopMb * 1024L * 1024L + reserve
+        if (free < needed) {
+            failStart(insufficientStorageMessage(needed))
+            return
+        }
+        // 清掉上次異常結束留下的分段資料夾，再建立這次的 session 資料夾
+        val segmentsRoot = File(app.filesDir, "segments")
+        val sessionName = System.currentTimeMillis().toString()
+        withContext(Dispatchers.IO) { SegmentRecorder.cleanStale(segmentsRoot, sessionName) }
+
+        val channel = Channel<ClipCommand>(Channel.UNLIMITED)
         var enc: VideoEncoder? = null
         var note: String? = null
         if (hdrWanted) {
@@ -301,7 +360,7 @@ class MeteorEngine(
         hdrNote = note
         encoder = enc
         clipChannel = channel
-        clipJob = launchClipConsumer(channel, s)
+        clipJob = launchClipConsumer(channel, s, File(segmentsRoot, sessionName))
 
         framesAnalyzed.set(0)
         candidates.set(0)
@@ -327,6 +386,11 @@ class MeteorEngine(
         }
         aeOverride = override
         aeLocked = lock
+        sessionNo.incrementAndGet()
+        pendingJobs.clear()
+        floodGuard.reset()
+        floodUntilMs = 0L
+        startRecheckWorker()
         pipelineLock.withJavaLock {
             resetPipelineLocked()
             detecting = true
@@ -372,11 +436,12 @@ class MeteorEngine(
         hdr: Boolean,
     ): VideoEncoder? = try {
         val hdrName = if (hdr) runCatching { camera.capabilities?.hdr?.hdrEncoderName }.getOrNull() else null
+        val gen = encoderGen.incrementAndGet()
         val e = VideoEncoder(
             width, height, s.bitrate, s.fps, hdr, hdrName,
             object : VideoEncoder.Listener {
                 override fun onSample(sample: EncodedSample) {
-                    channel.trySend(ClipCommand.Sample(sample))
+                    channel.trySend(ClipCommand.Sample(sample, gen))
                 }
 
                 override fun onFormatChanged(format: MediaFormat) = Unit
@@ -411,18 +476,18 @@ class MeteorEngine(
         pipelineLock.withJavaLock {
             val ts = lastFrameTs
             val outs = tracker.flush(ts)
-            val images = if (!zeroMat.empty()) accumulator.onFrame(zeroMat, null, outs, lastIntervalMs) else emptyList()
+            val images = if (!zeroMat.empty()) accumulator.onFrame(zeroMat, null, outs, lastIntervalMs, null, ts) else emptyList()
             handleOutputs(outs, images, ts)
             accumulator.releaseAll()
             detecting = false
         }
-        // 2. 結算待定片段並等寫檔完成
+        // 1.5 等複查 worker 清空佇列（最多 10 秒）；逾時就取消，對仍未決的事件補送 TIMEOUT（未判斷）決策
+        drainRecheck()
+        // 2. 結算待定範圍、完成目前分段，並等所有片段剪完（不設上限：停止時剪片可能要很久）
         if (channel != null) {
-            val done = CompletableDeferred<Unit>()
-            channel.trySend(ClipCommand.Flush(done))
-            withTimeoutOrNull(FLUSH_TIMEOUT_MS) { done.await() }
+            channel.trySend(ClipCommand.Flush)
             channel.close()
-            withTimeoutOrNull(5_000) { job?.join() }
+            job?.join()
         }
         clipChannel = null
         clipJob = null
@@ -676,7 +741,8 @@ class MeteorEngine(
         // 全域變化或暖機時的差分不可疊進事件累積圖，改傳全 0
         val diff = if (gc || r.warmingUp) zeroFor(r.diff) else r.diff
         val raw = if (gc || r.warmingUp) null else r.raw
-        val images = accumulator.onFrame(diff, raw, outs, interval)
+        val recheck = if (gc || r.warmingUp) null else r.recheckGray
+        val images = accumulator.onFrame(diff, raw, outs, interval, recheck, ts)
         handleOutputs(outs, images, ts)
     }
 
@@ -911,31 +977,105 @@ class MeteorEngine(
         }
     }
 
+    /**
+     * 候選事件：只做輕量工作（洪水與大框判斷、送進複查佇列），AI 複查在 worker 執行。
+     * 洪水、佇列滿與沒有影像的候選直接在此決定。呼叫時須持有 [pipelineLock]。
+     */
+    @OptIn(DelicateCoroutinesApi::class)
     private fun onCandidate(o: TrackerOutput.Candidate, images: EventImages?, channel: Channel<ClipCommand>) {
         val e = o.event
-        val s = settings
-        val mlScore = images?.let { classifier.classify(it.roiGray) }
-        val decision = decideCandidate(mlScore, s.aiThreshold, s.keepRejectedClips)
-        val factor = analysisToVideoScale(encoderWidth, lastAnalysisWidth)
-        val info = EventInfo(
-            id = e.id,
-            startNs = e.startNs,
-            endNs = e.endNs,
-            segments = scaleSegments(e.segments.map { it.segment }, factor),
-            peakBrightness = e.peakBrightness.toFloat(),
-            mlScore = mlScore,
-            mlSkipped = decision.mlSkipped,
-            accepted = decision.aiAccepted,
-        )
-        channel.trySend(ClipCommand.Decision(e.id, decision.save, e.endNs / 1000L, info))
         candidates.incrementAndGet()
+        val job = RecheckJob(
+            session = sessionNo.get(),
+            event = e,
+            images = images,
+            factor = analysisToVideoScale(encoderWidth, lastAnalysisWidth),
+            enqueuedMs = SystemClock.elapsedRealtime(),
+        )
+        val b = e.bbox
+        val flood = floodGuard.onCandidate(e.startNs / 1_000_000L)
+        if (flood || boxTooLarge(b.right - b.left, b.bottom - b.top, lastAnalysisWidth)) {
+            floodUntilMs = job.enqueuedMs + FLOOD_NOTICE_MS
+            emitDecision(job, floodRejected())
+            return
+        }
+        val queue = recheckChannel
+        if (queue == null || queue.isClosedForSend) return
+        pendingJobs[e.id] = job
+        if (queue.trySend(job).isFailure) {
+            emitDecision(job, unjudged(RecheckReason.QUEUE_FULL))
+        }
+    }
+
+    /** 複查 worker 處理一個候選（在 worker 執行緒）。 */
+    private fun processRecheck(job: RecheckJob) {
+        val result = try {
+            when {
+                SystemClock.elapsedRealtime() - job.enqueuedMs > RECHECK_TIMEOUT_MS -> unjudged(RecheckReason.TIMEOUT)
+                job.images == null -> unjudged(RecheckReason.NO_STACK)
+                else -> recheckRunner.run(job.images, job.event.bbox, settings.aiThreshold)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "複查失敗", t)
+            unjudged(RecheckReason.MODEL_MISSING)
+        }
+        emitDecision(job, result)
+        _status.update { it.copy(lastYoloMs = yolo.lastInferenceMs) }
+    }
+
+    /** 依複查結果送出片段決策並儲存訓練樣本；工作階段已不同時丟棄決策。 */
+    private fun emitDecision(job: RecheckJob, result: RecheckResult) {
+        val e = job.event
+        val s = settings
+        val decision = saveDecision(result, s.keepRejectedClips)
+        pendingJobs.remove(e.id)
+        if (job.session == sessionNo.get()) {
+            val info = EventInfo(
+                id = e.id,
+                startNs = e.startNs,
+                endNs = e.endNs,
+                segments = scaleSegments(e.segments.map { it.segment }, job.factor),
+                peakBrightness = e.peakBrightness.toFloat(),
+                mlScore = result.score,
+                mlSkipped = decision.mlSkipped,
+                accepted = decision.aiAccepted,
+                recheckClass = result.cls,
+                pBackground = result.pBackground,
+                rejectReason = result.reason?.jsonName,
+            )
+            clipChannel?.trySend(ClipCommand.Decision(e.id, decision.save, e.endNs / 1000L, info))
+        }
+        val images = job.images
         if (s.collectTrainingData && images != null) {
             val epoch = wallMillisFromPtsUs(wallOffsetMs, e.endNs / 1000L)
             scope.launch(Dispatchers.IO) {
-                trainingStore.save(images, e, epoch, mlScore, decision.aiAccepted)
+                trainingStore.save(images, e, epoch, result.score, decision.aiAccepted)
                     .onFailure { Log.w(TAG, "儲存訓練樣本失敗", it) }
             }
         }
+    }
+
+    private fun startRecheckWorker() {
+        val queue = Channel<RecheckJob>(RECHECK_QUEUE_CAPACITY)
+        recheckChannel = queue
+        recheckWorker = scope.launch(recheckDispatcher) {
+            for (job in queue) processRecheck(job)
+        }
+    }
+
+    /** 停止偵測：關閉佇列並等 worker 處理完（最多 10 秒），逾時取消並對未決事件補送 TIMEOUT 決策。 */
+    private suspend fun drainRecheck() {
+        val queue = recheckChannel
+        val worker = recheckWorker
+        recheckChannel = null
+        recheckWorker = null
+        queue?.close()
+        if (worker != null) {
+            val finished = withTimeoutOrNull(RECHECK_DRAIN_MS) { worker.join() } != null
+            if (!finished) worker.cancelAndJoin()
+        }
+        for (job in pendingJobs.values.toList()) emitDecision(job, unjudged(RecheckReason.TIMEOUT))
+        pendingJobs.clear()
     }
 
     private fun publishPreviewIfDue(r: FrameResult) {
@@ -985,6 +1125,8 @@ class MeteorEngine(
                 modelAvailable = classifier.isAvailable,
                 modelSource = classifier.modelSource,
                 modelError = classifier.loadError,
+                yoloAvailable = yolo.isAvailable,
+                yoloError = yolo.loadError,
             )
         }
     }
@@ -1011,6 +1153,9 @@ class MeteorEngine(
                 clipsSaved = clipsSaved.get(),
                 frameIntervalMs = lastIntervalMs,
                 modelAvailable = classifier.isAvailable,
+                yoloAvailable = yolo.isAvailable,
+                lastYoloMs = yolo.lastInferenceMs,
+                floodActive = floodUntilMs > SystemClock.elapsedRealtime(),
             )
         }
     }
@@ -1036,71 +1181,177 @@ class MeteorEngine(
     // ================= 片段執行緒 =================
 
     private sealed interface ClipCommand {
-        class Sample(val sample: EncodedSample) : ClipCommand
+        class Sample(val sample: EncodedSample, val gen: Int) : ClipCommand
         class EventStarted(val id: Long, val startUs: Long) : ClipCommand
         class Decision(val id: Long, val save: Boolean, val endUs: Long, val info: EventInfo?) : ClipCommand
-        class Flush(val done: CompletableDeferred<Unit>) : ClipCommand
+
+        /** 停止偵測：完成目前分段、處理所有待剪範圍，最後刪除分段資料夾。 */
+        data object Flush : ClipCommand
+
+        /** worker 剪完一個片段，通知片段執行緒做保留清理。 */
+        data object JobDone : ClipCommand
     }
 
-    /** 唯一碰 ring／assembler 的協程；通道保證順序。 */
-    private fun launchClipConsumer(channel: Channel<ClipCommand>, s: AppSettings): Job =
+    /**
+     * 交給複查 worker 的工作。倍率（[factor] = 分析座標到影片座標）在送入佇列時就擷取，
+     * 避免之後解析度改變造成換算錯誤。
+     */
+    private class RecheckJob(
+        val session: Int,
+        val event: CandidateEvent,
+        val images: EventImages?,
+        val factor: Float,
+        val enqueuedMs: Long,
+    )
+
+    /** 交給剪片 worker 的工作：範圍與送出當時的已完成分段快照。 */
+    private class ClipJob(val range: ClipRange<EventInfo>, val segments: List<Segment>)
+
+    /**
+     * 唯一碰 [SegmentRecorder] 與 [ClipPlanner] 的協程；通道保證順序。
+     * 規劃出的範圍等到被已完成分段涵蓋後，才交給單一 worker 依序剪出（剪片不會阻塞錄分段）。
+     */
+    private fun launchClipConsumer(channel: Channel<ClipCommand>, s: AppSettings, sessionDir: File): Job =
         scope.launch(clipDispatcher) {
-            val ring = EncodedRingBuffer(s.ringRetentionSeconds * 1_000_000L)
-            val assembler = ClipAssembler<EventInfo>(
-                ring,
-                s.preSeconds * 1_000_000L,
-                s.postSeconds * 1_000_000L,
-            )
-            val writes = ArrayList<Job>()
-            fun dispatch(clips: List<ClipToWrite<EventInfo>>) {
-                if (clips.isEmpty()) return
-                writes.removeAll { it.isCompleted }
-                for (c in clips) writes.add(launchWrite(c))
+            val recorder = SegmentRecorder(
+                sessionDir,
+                s.segmentMinutes * 60_000_000L,
+                orientationDegrees,
+            ) { encoder?.outputFormat }
+            val planner = ClipPlanner<EventInfo>(s.preSeconds * 1_000_000L, s.postSeconds * 1_000_000L)
+            val clipper = SegmentClipper(app)
+            val jobs = Channel<ClipJob>(Channel.UNLIMITED)
+            // 已送出但尚未完成的工作；保留規則要保護它們用到的分段
+            val inFlight = AtomicReference<List<ClipJob>>(emptyList())
+            val worker = launch(Dispatchers.IO) {
+                for (job in jobs) {
+                    saveClip(clipper, job)
+                    inFlight.updateAndGet { it - job }
+                    channel.trySend(ClipCommand.JobDone)
+                }
             }
-            for (cmd in channel) {
-                when (cmd) {
-                    is ClipCommand.Sample -> dispatch(assembler.onSample(cmd.sample))
-                    is ClipCommand.EventStarted -> assembler.onEventStarted(cmd.id, cmd.startUs)
-                    is ClipCommand.Decision ->
-                        dispatch(assembler.onDecision(cmd.id, cmd.save, cmd.endUs, cmd.info))
-                    is ClipCommand.Flush -> {
-                        assembler.flush()?.let { writes.add(launchWrite(it)) }
-                        writes.joinAll()
-                        cmd.done.complete(Unit)
+
+            val pending = ArrayList<ClipRange<EventInfo>>()
+            var lastPts = Long.MIN_VALUE
+            var maxGen = 0
+            var reportedErrors = 0
+
+            fun protectedRanges(): List<LongRange> {
+                val out = ArrayList<LongRange>()
+                for (r in pending) out.add(r.startUs..r.endUs)
+                for (j in inFlight.get()) out.add(j.range.startUs..j.range.endUs)
+                planner.openRangeStartUs()?.let { out.add(it..maxOf(it, lastPts)) }
+                return out
+            }
+
+            fun submit(range: ClipRange<EventInfo>) {
+                val job = ClipJob(range, recorder.completed.toList())
+                inFlight.updateAndGet { it + job }
+                jobs.trySend(job)
+            }
+
+            // 結尾已被完成分段涵蓋的範圍才能剪
+            fun submitReady() {
+                val newest = recorder.completed.lastOrNull() ?: return
+                val iter = pending.iterator()
+                while (iter.hasNext()) {
+                    val r = iter.next()
+                    if (r.endUs <= newest.lastPtsUs) {
+                        iter.remove()
+                        submit(r)
                     }
+                }
+            }
+
+            // 保留規則：完成分段只留最新 3 段，有待剪範圍需要的舊段不刪；總數有上限
+            fun cleanup() {
+                val newest = recorder.completed.lastOrNull() ?: return
+                recorder.deleteOlderThan(newest.index - (KEEP_SEGMENTS - 1), protectedRanges())
+                val removed = recorder.trimOldest(SEGMENT_RESERVE_COUNT)
+                if (removed > 0) Log.w(TAG, "受保護的分段過多，已刪除最舊的 $removed 段")
+            }
+
+            fun addRanges(ranges: List<ClipRange<EventInfo>>) {
+                if (ranges.isEmpty()) return
+                pending.addAll(ranges)
+                submitReady()
+            }
+
+            try {
+                for (cmd in channel) {
+                    when (cmd) {
+                        is ClipCommand.Sample -> {
+                            // 已被備援取代的舊編碼器殘留樣本
+                            if (cmd.gen < maxGen) continue
+                            maxGen = cmd.gen
+                            val sample = cmd.sample
+                            lastPts = sample.ptsUs
+                            if (recorder.onSample(sample, cmd.gen) != null) {
+                                submitReady()
+                                cleanup()
+                            }
+                            if (recorder.errorCount > reportedErrors) {
+                                reportedErrors = recorder.errorCount
+                                _status.update { it.copy(errorMessage = "分段錄影寫入失敗") }
+                            }
+                            addRanges(planner.onSample(sample.ptsUs, sample.isKeyFrame))
+                        }
+                        is ClipCommand.EventStarted -> planner.onEventStarted(cmd.id, cmd.startUs)
+                        is ClipCommand.Decision ->
+                            addRanges(planner.onDecision(cmd.id, cmd.save, cmd.endUs, cmd.info))
+                        is ClipCommand.JobDone -> cleanup()
+                        is ClipCommand.Flush -> {
+                            planner.flush(lastPts)?.let { pending.add(it) }
+                            recorder.finish()
+                            // 範圍結尾超出錄到的內容時，剪輯會剪到最後一個樣本
+                            for (r in pending) submit(r)
+                            pending.clear()
+                            break
+                        }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    jobs.close()
+                    worker.join()
+                    recorder.release()
                 }
             }
         }
 
-    private fun launchWrite(clip: ClipToWrite<EventInfo>): Job = scope.launch(Dispatchers.IO) {
-        val format = awaitOutputFormat()
-        if (format == null) {
-            Log.e(TAG, "編碼器輸出格式逾時，捨棄片段")
-            _status.update { it.copy(errorMessage = "儲存片段失敗：編碼器尚未提供輸出格式") }
-            return@launch
-        }
-        val startEpoch = wallMillisFromPtsUs(wallOffsetMs, clip.firstPtsUs)
-        val result = ClipWriter(app).write(clip.samples, format, orientationDegrees, startEpoch) { name, durationMs ->
-            val info = camera.latestCaptureInfo
-            val s = settings
-            val manual = !(s.shutterAuto && s.isoAuto) && _status.value.manualSupported
-            buildClipMetadata(
-                fileName = name,
-                durationMs = durationMs,
-                startEpochMillis = startEpoch,
-                firstPtsUs = clip.firstPtsUs,
-                events = clip.events,
-                camera = CameraMeta(
-                    exposureNs = info.exposureNs ?: s.exposureTimeNs,
-                    iso = info.iso ?: s.iso,
-                    manual = manual,
-                    width = encoderWidth,
-                    height = encoderHeight,
-                    fps = (1000.0 / lastIntervalMs).roundToInt().coerceAtLeast(1),
-                    orientationDegrees = orientationDegrees,
-                ),
-                appVersion = appVersion,
-            )
+    /** 在剪片 worker 內呼叫：剪出一個片段並更新計數；失敗只更新錯誤訊息，不影響後續工作。 */
+    private suspend fun saveClip(clipper: SegmentClipper, job: ClipJob) {
+        val r = job.range
+        val result = try {
+            clipper.clip(
+                job.segments, r.startUs, r.endUs, orientationDegrees,
+                startEpochMillis = { firstPtsUs -> wallMillisFromPtsUs(wallOffsetMs, firstPtsUs) },
+            ) { name, durationMs, firstPtsUs ->
+                val info = camera.latestCaptureInfo
+                val s = settings
+                val manual = !(s.shutterAuto && s.isoAuto) && _status.value.manualSupported
+                buildClipMetadata(
+                    fileName = name,
+                    durationMs = durationMs,
+                    startEpochMillis = wallMillisFromPtsUs(wallOffsetMs, firstPtsUs),
+                    firstPtsUs = firstPtsUs,
+                    events = r.events,
+                    camera = CameraMeta(
+                        exposureNs = info.exposureNs ?: s.exposureTimeNs,
+                        iso = info.iso ?: s.iso,
+                        manual = manual,
+                        width = encoderWidth,
+                        height = encoderHeight,
+                        fps = (1000.0 / lastIntervalMs).roundToInt().coerceAtLeast(1),
+                        orientationDegrees = orientationDegrees,
+                    ),
+                    appVersion = appVersion,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
         result.onSuccess {
             clipsSaved.incrementAndGet()
@@ -1111,25 +1362,19 @@ class MeteorEngine(
         }
     }
 
-    private suspend fun awaitOutputFormat(): MediaFormat? {
-        val deadline = SystemClock.elapsedRealtime() + FORMAT_WAIT_MS
-        while (true) {
-            encoder?.outputFormat?.let { return it }
-            if (SystemClock.elapsedRealtime() >= deadline) return null
-            delay(50)
-        }
-    }
-
     /** 釋放所有原生資源；引擎之後不可再使用（程序結束前通常不需要呼叫）。 */
     fun release() {
         camera.release()
+        recheckWorker?.cancel()
         pipelineLock.withJavaLock {
             detector.release()
             accumulator.releaseAll()
             zeroMat.release()
             rgbaMat.release()
             classifier.close()
+            yolo.close()
         }
+        recheckExecutor.shutdown()
     }
 
     companion object {
@@ -1137,8 +1382,8 @@ class MeteorEngine(
         const val REASON_USER = "使用者停止"
         private const val PREVIEW_INTERVAL_MS = 100L
         private const val STATUS_INTERVAL_MS = 500L
-        private const val FORMAT_WAIT_MS = 2_000L
-        private const val FLUSH_TIMEOUT_MS = 30_000L
+        /** 磁碟上保留的已完成分段數（另外還有 1 段錄製中）。 */
+        private const val KEEP_SEGMENTS = 3
         private const val HDR_FALLBACK_MESSAGE = "HDR 無法與目前設定同時使用，已改用 SDR"
         private const val NIGHT_RUNNING_MESSAGE = "夜空最佳化中…"
         private const val NIGHT_TIMEOUT_MS = 10_000L
@@ -1148,5 +1393,7 @@ class MeteorEngine(
         private const val AE_SETTLE_FRAMES = 3
         private const val SUPPRESS_FRAMES_AFTER = 3
         private const val SUPPRESS_MAX_NS = 3_000_000_000L
+        private const val RECHECK_DRAIN_MS = 10_000L
+        private const val FLOOD_NOTICE_MS = 10_000L
     }
 }

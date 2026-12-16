@@ -41,6 +41,8 @@
     <string name="status_events">候選事件 %1$d｜已存片段 %2$d</string>
     <string name="model_loaded">已載入模型</string>
     <string name="model_missing">未載入模型：候選事件全部保存</string>
+    <string name="status_flood">候選過多（可能鏡頭移動或雲），已略過 AI</string>
+    <string name="status_yolo_ms">YOLO 推論 %1$d ms</string>
     <string name="status_error">錯誤：%1$s</string>
     <string name="status_last_stop">上次停止原因：%1$s</string>
     <string name="abnormal_title">偵測異常結束</string>
@@ -48,13 +50,13 @@
 
     <!-- 設定 -->
     <string name="settings_apply_next">下次開始偵測時生效</string>
-    <string name="settings_buffer">緩衝秒數：%1$d 秒</string>
+    <string name="settings_segment">分段長度：%1$d 分鐘</string>
     <string name="settings_pre">事件前保留：%1$d 秒</string>
     <string name="settings_post">事件後保留：%1$d 秒</string>
     <string name="settings_min_line">最短線長：畫面寬度的 %1$d%%</string>
     <string name="settings_max_event">事件最長時間：%1$d 毫秒</string>
     <string name="settings_min_frames">最少偵測幀數：%1$d</string>
-    <string name="settings_ai_threshold">AI 門檻：%1$.2f（分數達門檻判為流星）</string>
+    <string name="settings_ai_threshold">AI 門檻：%1$.2f（YOLO 判為流星的最低分數）</string>
     <string name="settings_keep_rejected">AI 否決的片段仍保存</string>
     <string name="settings_keep_rejected_hint">關閉後，AI 否決的事件不會保存影片</string>
     <string name="settings_battery_stop">電量低於 %1$d%% 時停止</string>
@@ -64,14 +66,18 @@
     <string name="settings_collect_training">收集訓練資料</string>
     <string name="settings_developer_mode">開發者模式（顯示離線測試）</string>
     <string name="settings_model_section">分類模型</string>
+    <string name="settings_yolo_loaded">YOLO：已載入</string>
+    <string name="settings_yolo_missing">YOLO：未載入（%1$s）；改用 MobileNet 單獨判斷</string>
+    <string name="settings_yolo_no_reason">找不到模型</string>
     <string name="settings_import_model">匯入模型</string>
     <string name="settings_import_model_hint">匯入的模型須與內建模型相同格式：輸入 [1,224,224,3]，輸出 9 類 logits（第 0 類為流星）</string>
     <string name="settings_model_source_bundled">模型來源：內建（MetDetPy MobileNetV3，MPL-2.0）</string>
     <string name="settings_model_source_imported">模型來源：已匯入的自訂模型</string>
     <string name="settings_model_source_none">模型來源：無</string>
     <string name="settings_model_error">模型問題：%1$s</string>
-    <string name="settings_license_button">檢視授權（MPL-2.0）</string>
-    <string name="settings_license_title">MetDetPy 授權</string>
+    <string name="settings_license_button">檢視授權（AGPL-3.0／MPL-2.0）</string>
+    <string name="settings_license_title">開放原始碼授權</string>
+    <string name="settings_license_notice">本 APP 以 AGPL-3.0 釋出，原始碼公開。AI 辨識使用 MetDetPy 的 MobileNetV3 與 YOLO（yolov5s_v2）權重：MetDetPy 以 MPL-2.0 授權；YOLO 權重可能衍生自 YOLOv5（AGPL-3.0）。以下依序為 AGPL-3.0 與 MPL-2.0 授權全文。</string>
     <string name="settings_license_load_fail">無法讀取授權檔</string>
     <string name="settings_import_ok">已匯入模型</string>
     <string name="settings_import_fail">匯入失敗：%1$s</string>
@@ -89,6 +95,11 @@
     <string name="clips_delete_title">刪除片段</string>
     <string name="clips_delete_message">確定要刪除「%1$s」嗎？此動作無法復原。</string>
     <string name="clips_open_fail">找不到可播放的應用程式</string>
+    <string name="clips_open_external">以其他 APP 開啟</string>
+    <string name="clips_player_play">播放</string>
+    <string name="clips_player_pause">暫停</string>
+    <string name="clips_player_close">關閉</string>
+    <string name="clips_player_error">無法播放這個片段</string>
     <string name="clips_deleted">已刪除</string>
 
     <!-- 訓練資料 -->

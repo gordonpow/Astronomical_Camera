@@ -42,6 +42,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val d = AppSettings()
         // 遷移：舊版只有 manualExposure；新鍵不存在時，快門與 ISO 的自動 = !manualExposure
         val legacyAuto = this[MANUAL_EXPOSURE]?.let { !it }
+        // 一次性遷移：旗標不存在時，儲存值等於舊預設視為未自訂，改用新預設；
+        // 旗標寫入（任何一次儲存設定）後，使用者可以自行設回舊預設值
+        val migrated = this[SETTINGS_MIGRATED_V2] == true
         return AppSettings(
             shutterAuto = this[SHUTTER_AUTO] ?: legacyAuto ?: d.shutterAuto,
             exposureTimeNs = this[EXPOSURE_NS] ?: d.exposureTimeNs,
@@ -55,13 +58,17 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             focusDiopters = this[FOCUS_DIOPTERS] ?: d.focusDiopters,
             fps = this[FPS] ?: d.fps,
             hdr = this[HDR] ?: d.hdr,
-            bufferSeconds = this[BUFFER_SECONDS] ?: d.bufferSeconds,
+            segmentMinutes = this[SEGMENT_MINUTES] ?: d.segmentMinutes,
             preSeconds = this[PRE_SECONDS] ?: d.preSeconds,
             postSeconds = this[POST_SECONDS] ?: d.postSeconds,
-            minLineFraction = this[MIN_LINE_FRACTION] ?: d.minLineFraction,
+            // 舊版預設 0.05 會漏掉短流星：尚未遷移且儲存值等於舊預設時，改用新預設
+            minLineFraction = this[MIN_LINE_FRACTION]
+                ?.takeIf { migrated || it != AppSettings.OLD_DEFAULT_MIN_LINE_FRACTION } ?: d.minLineFraction,
             maxEventMs = this[MAX_EVENT_MS] ?: d.maxEventMs,
             minFrames = this[MIN_FRAMES] ?: d.minFrames,
-            aiThreshold = this[AI_THRESHOLD] ?: d.aiThreshold,
+            // 舊預設 0.4 是 MobileNet 單獨判斷時的門檻；YOLO 複查的預設為 0.25
+            aiThreshold = this[AI_THRESHOLD]
+                ?.takeIf { migrated || it != AppSettings.OLD_DEFAULT_AI_THRESHOLD } ?: d.aiThreshold,
             keepRejectedClips = this[KEEP_REJECTED] ?: d.keepRejectedClips,
             collectTrainingData = this[COLLECT_TRAINING] ?: d.collectTrainingData,
             batteryStopPercent = this[BATTERY_STOP] ?: d.batteryStopPercent,
@@ -75,6 +82,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     }
 
     private fun androidx.datastore.preferences.core.MutablePreferences.write(s: AppSettings) {
+        this[SETTINGS_MIGRATED_V2] = true
         this[SHUTTER_AUTO] = s.shutterAuto
         this[EXPOSURE_NS] = s.exposureTimeNs
         this[ISO_AUTO] = s.isoAuto
@@ -87,7 +95,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         this[FOCUS_DIOPTERS] = s.focusDiopters
         this[FPS] = s.fps
         this[HDR] = s.hdr
-        this[BUFFER_SECONDS] = s.bufferSeconds
+        this[SEGMENT_MINUTES] = s.segmentMinutes
         this[PRE_SECONDS] = s.preSeconds
         this[POST_SECONDS] = s.postSeconds
         this[MIN_LINE_FRACTION] = s.minLineFraction
@@ -120,10 +128,12 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val HDR = booleanPreferencesKey("hdr")
         val EXPOSURE_NS = longPreferencesKey("exposureTimeNs")
         val ISO = intPreferencesKey("iso")
-        val BUFFER_SECONDS = intPreferencesKey("bufferSeconds")
+        // 舊的 "bufferSeconds"（環形緩衝秒數）已移除，讀到也忽略
+        val SEGMENT_MINUTES = intPreferencesKey("segmentMinutes")
         val PRE_SECONDS = intPreferencesKey("preSeconds")
         val POST_SECONDS = intPreferencesKey("postSeconds")
         val MIN_LINE_FRACTION = floatPreferencesKey("minLineFraction")
+        val SETTINGS_MIGRATED_V2 = booleanPreferencesKey("settingsMigratedV2")
         val MAX_EVENT_MS = intPreferencesKey("maxEventMs")
         val MIN_FRAMES = intPreferencesKey("minFrames")
         // 舊的 "mlThreshold" 是給另一種模型用的，不沿用

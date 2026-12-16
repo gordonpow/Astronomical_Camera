@@ -25,6 +25,12 @@ data class EventMeta(
     @SerialName("ml_score") val mlScore: Float?,
     @SerialName("ml_skipped") val mlSkipped: Boolean,
     @SerialName("accepted") val accepted: Boolean,
+    /** YOLO 複查判出的類別名稱；沒有為 null（舊片段沒有此欄位）。 */
+    @SerialName("recheck_class") val recheckClass: String? = null,
+    /** MobileNet 背景過濾的背景機率；沒有為 null。 */
+    @SerialName("p_background") val pBackground: Float? = null,
+    /** 否決或未判斷的原因：background、yolo_no_box、yolo_other_class、low_score、flood、queue_full、model_missing、timeout、no_stack；通過為 null。 */
+    @SerialName("reject_reason") val rejectReason: String? = null,
 )
 
 @Serializable

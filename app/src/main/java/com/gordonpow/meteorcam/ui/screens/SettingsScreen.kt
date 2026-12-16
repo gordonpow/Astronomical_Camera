@@ -110,6 +110,14 @@ fun SettingsScreen(repo: SettingsRepository, engine: MeteorEngine) {
             )
             Text(stringResource(if (status.modelAvailable) R.string.model_loaded else R.string.model_missing))
             Text(
+                if (status.yoloAvailable) {
+                    stringResource(R.string.settings_yolo_loaded)
+                } else {
+                    stringResource(R.string.settings_yolo_missing, status.yoloError ?: stringResource(R.string.settings_yolo_no_reason))
+                },
+                color = if (status.yoloAvailable) Color.Unspecified else MaterialTheme.colorScheme.error,
+            )
+            Text(
                 stringResource(
                     when (status.modelSource) {
                         ModelSource.BUNDLED -> R.string.settings_model_source_bundled
@@ -145,16 +153,20 @@ private fun LicenseDialog(onDismiss: () -> Unit) {
     val text by produceState<String?>(null) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                context.assets.open("licenses/MetDetPy-LICENSE.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                // 依序顯示：本 APP 的授權（AGPL-3.0）、MetDetPy 的授權（MPL-2.0）
+                listOf("licenses/AGPL-3.0.txt", "licenses/MetDetPy-LICENSE.txt").joinToString("\n\n----------\n\n") { name ->
+                    context.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
             }.getOrDefault(failText)
         }
     }
+    val notice = stringResource(R.string.settings_license_notice)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_license_title)) },
         text = {
             Text(
-                text ?: "",
+                notice + "\n\n" + (text ?: ""),
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -190,14 +202,14 @@ private fun CameraSection(s: AppSettings, caps: CameraCapabilities?) {
 @Composable
 private fun RecordingSection(s: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
     IntSlider(
-        label = { stringResource(R.string.settings_buffer, it) },
-        value = s.bufferSeconds, range = AppSettings.BUFFER_SECONDS_RANGE,
-        onCommit = { v -> update { it.copy(bufferSeconds = v) } },
+        label = { stringResource(R.string.settings_segment, it) },
+        value = s.segmentMinutes, range = AppSettings.SEGMENT_MINUTES_RANGE,
+        onCommit = { v -> update { it.copy(segmentMinutes = v) } },
     )
-    // 事件前保留秒數上限等於緩衝秒數
+    // 事件前後保留秒數上限為 30 秒，且不可超過分段長度（validated 會再夾一次）
     IntSlider(
         label = { stringResource(R.string.settings_pre, it) },
-        value = s.preSeconds, range = 0..s.bufferSeconds.coerceAtLeast(1),
+        value = s.preSeconds, range = AppSettings.PRE_SECONDS_RANGE,
         onCommit = { v -> update { it.copy(preSeconds = v) } },
     )
     IntSlider(

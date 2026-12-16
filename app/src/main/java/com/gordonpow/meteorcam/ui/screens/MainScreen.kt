@@ -148,7 +148,7 @@ fun MainScreen(
     val previewRotation = computeOrientationHint(caps?.sensorOrientation ?: 90, rotationDegrees())
     val controls: @Composable (Modifier) -> Unit = { mod ->
             Column(mod) {
-                StatusPanel(status)
+                StatusPanel(status, developerMode = settings.developerMode)
                 if (notifDenied) Text(stringResource(R.string.notif_denied_hint), color = Color(0xFFE57373))
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(

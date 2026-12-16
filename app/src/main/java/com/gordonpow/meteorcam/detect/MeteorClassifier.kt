@@ -15,6 +15,9 @@ import java.nio.channels.FileChannel
 /** 模型來源。 */
 enum class ModelSource { IMPORTED, BUNDLED, NONE }
 
+/** MobileNet 與 YOLO 的推論、重新載入與關閉共用的鎖，避免推論中模型被關閉。 */
+internal object ModelLock
+
 /**
  * 分類器的前處理與後處理純函式（不依賴 Android，可在 JVM 測試）。
  * 模型：MetDetPy MobileNetV3 區域分類器，輸入 NHWC RGB float32，輸出 9 類 logits。
@@ -73,7 +76,7 @@ object ClassifierMath {
  * 模型檔可缺：沒有模型時 [isAvailable] 為 false，[classify] 回傳 null。
  * 匯入的模型驗證失敗時退回內建模型，[loadError] 保留說明。
  *
- * 非執行緒安全，只在偵測執行緒使用。
+ * 推論、重新載入與關閉共用 [ModelLock]；YOLO 複查啟用後，只在複查 worker（或離線分析協程）使用。
  */
 class MeteorClassifier(private val context: Context) {
 
@@ -98,20 +101,30 @@ class MeteorClassifier(private val context: Context) {
         load()
     }
 
-    /** 關閉並重新載入模型（使用者匯入模型後呼叫）。 */
-    fun reload() {
-        close()
-        load()
-    }
-
     /**
      * 回傳「是流星」的機率；沒有模型、輸入長度不符或推論失敗時回傳 null，不會丟例外。
      * @param roiGray 224*224 個灰階位元組，列優先
      */
     fun classify(roiGray: ByteArray): Float? {
+        val logits = logits(roiGray) ?: return null
+        return ClassifierMath.meteorScore(logits)
+    }
+
+    /**
+     * 回傳 9 類 softmax 機率（順序見 [ClassifierMath.CLASS_NAMES]，最後一類為 BACKGROUND）；
+     * 沒有模型、輸入長度不符、推論失敗或含 NaN 時回傳 null，不會丟例外。
+     */
+    fun probabilities(roiGray: ByteArray): FloatArray? {
+        val logits = logits(roiGray) ?: return null
+        if (logits.any { it.isNaN() }) return null
+        val p = ClassifierMath.softmax(logits)
+        return if (p.any { it.isNaN() }) null else p
+    }
+
+    private fun logits(roiGray: ByteArray): FloatArray? = synchronized(ModelLock) {
         val interp = interpreter ?: return null
         if (roiGray.size != INPUT_SIZE * INPUT_SIZE) return null
-        return try {
+        try {
             ClassifierMath.fillInput(roiGray, inputArray)
             inputBuffer.rewind()
             inputBuffer.asFloatBuffer().put(inputArray)
@@ -120,14 +133,20 @@ class MeteorClassifier(private val context: Context) {
             outputBuffer.rewind()
             val logits = FloatArray(ClassifierMath.NUM_CLASSES)
             outputBuffer.asFloatBuffer().get(logits)
-            ClassifierMath.meteorScore(logits)
+            logits
         } catch (e: Throwable) {
             Log.w(TAG, "推論失敗", e)
             null
         }
     }
 
-    fun close() {
+    /** 關閉並重新載入模型（使用者匯入模型後呼叫）。 */
+    fun reload() = synchronized(ModelLock) {
+        close()
+        load()
+    }
+
+    fun close() = synchronized(ModelLock) {
         try {
             interpreter?.close()
         } catch (e: Throwable) {

@@ -8,6 +8,7 @@ import com.gordonpow.meteorcam.encode.toJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClipMetadataParseTest {
@@ -56,5 +57,27 @@ class ClipMetadataParseTest {
         val parsed = parseClipMetadata(old)
         assertNotNull(parsed)
         assertNull(parsed!!.source)
+    }
+
+    @Test
+    fun 舊版JSON沒有複查欄位仍可解析() {
+        val old = sample.toJson().replace(
+            Regex(",\\s*\"recheck_class\".*?\"reject_reason\":[^\\n]*", RegexOption.DOT_MATCHES_ALL), "",
+        )
+        assertTrue(!old.contains("recheck_class"))
+        val parsed = parseClipMetadata(old)
+        assertNotNull(parsed)
+        assertNull(parsed!!.events.single().recheckClass)
+        assertNull(parsed.events.single().rejectReason)
+    }
+
+    @Test
+    fun 複查欄位往返且null也會輸出() {
+        val ev = sample.events.single().copy(recheckClass = "METEOR", pBackground = 0.12f, rejectReason = null)
+        val meta = sample.copy(events = listOf(ev))
+        val json = meta.toJson()
+        assertTrue(json.contains("\"recheck_class\": \"METEOR\""))
+        assertTrue(json.contains("\"reject_reason\": null"))
+        assertEquals(meta, parseClipMetadata(json))
     }
 }

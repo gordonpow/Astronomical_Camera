@@ -25,6 +25,14 @@ data class EngineStatus(
     val modelSource: ModelSource = ModelSource.NONE,
     /** 模型載入或驗證失敗的說明（退回內建模型時仍保留）；沒有問題為 null。 */
     val modelError: String? = null,
+    /** YOLO 複查模型已載入；沒有時退回只用 MobileNet。 */
+    val yoloAvailable: Boolean = false,
+    /** YOLO 模型載入失敗的說明；沒有問題為 null。 */
+    val yoloError: String? = null,
+    /** 最近一次 YOLO 推論耗時（毫秒）；尚未推論為 0。 */
+    val lastYoloMs: Long = 0L,
+    /** 候選太多（可能鏡頭移動或雲），近期已略過 AI。 */
+    val floodActive: Boolean = false,
     val frameIntervalMs: Double = 33.33,
     val abnormalLastRun: Boolean = false,
     /** 目前工作階段含彩色預覽串流。 */

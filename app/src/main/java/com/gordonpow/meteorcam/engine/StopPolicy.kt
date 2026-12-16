@@ -11,6 +11,9 @@ object StopPolicy {
     /**
      * 檢查是否該停止偵測；多個理由同時成立時優先順序為
      * OVERHEATED、LOW_STORAGE、LOW_BATTERY。[batteryPercent] < 0 表示未知，忽略電量。
+     *
+     * [freeBytes] 是即時查詢的可用空間，分段檔（`filesDir/segments`）佔用的空間已經扣掉，
+     * 所以「分段檔佔用的空間算進停止條件」不需要另外加總。
      */
     fun check(
         batteryPercent: Int,

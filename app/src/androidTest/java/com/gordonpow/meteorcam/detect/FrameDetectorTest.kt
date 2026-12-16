@@ -124,9 +124,13 @@ class FrameDetectorTest {
             found.addAll(r.segments)
         }
         assertTrue("至少 3 張畫面應輸出線段，實際 $framesWithSegments", framesWithSegments >= 3)
+        // 2026-12-16 Hough 單段門檻降為軌跡門檻一半後，3 px 粗線的端點也會產生偏角短碎片；
+        // 這些碎片由追蹤器的軌跡長度門檻濾掉，所以只檢查達到軌跡門檻長度的線段。
+        val long = found.filter { it.length >= detector.minLineLengthPx }
+        assertTrue("應有達到軌跡門檻長度的線段", long.isNotEmpty())
         assertTrue(
             "角度應與 30 度相差 10 度內",
-            found.all { LineSegment.angleDiffDeg(it.angleDeg, angle.toFloat()) <= 10f },
+            long.all { LineSegment.angleDiffDeg(it.angleDeg, angle.toFloat()) <= 10f },
         )
     }
 

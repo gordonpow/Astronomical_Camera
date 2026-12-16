@@ -55,18 +55,34 @@ Android 流星即時偵測相機。手機架在腳架上整晚對著夜空，APP
 
 設計文件：[需求](docs/work/meteor-detector/1-requirements.md)、[規格](docs/work/meteor-detector/2-spec.md)、[專案紀錄](docs/PROJECT_LOG.md)。
 
-## 第三方模型與授權
+## 授權與第三方模型
 
-APP 內建的 AI 辨識模型來自 [MetDetPy](https://github.com/LilacMeteorObservatory/MetDetPy)，以 MPL-2.0 授權。
+本 APP 以 **AGPL-3.0** 釋出，授權全文見根目錄 [`LICENSE`](LICENSE)（APP 內「設定 → 檢視授權」也可閱讀）。使用者透過網路使用修改版時，須提供對應的原始碼，不得閉源。
+
+AI 辨識的兩個模型都來自 [MetDetPy](https://github.com/LilacMeteorObservatory/MetDetPy)（MPL-2.0）：
 
 - 來源 commit：`a757ee45882b11a148a56f990e289fcaee2603e2`。
-- 模型：`mobilenet_v3_large_v2_alpha_fp16.onnx`，經 onnx2tf 轉成 float32 TFLite（`app/src/main/assets/meteor_classifier.tflite`）。
+- MobileNetV3 背景過濾：`mobilenet_v3_large_v2_alpha_fp16.onnx`，經 onnx2tf 轉成 float32 TFLite（`app/src/main/assets/meteor_classifier.tflite`）。
+- YOLO 複查：`yolov5s_v2.onnx`，經 onnx2tf 轉成 float16 TFLite（`app/src/main/assets/yolo_meteor.tflite`，約 14.4 MB）。**YOLO 權重可能衍生自 YOLOv5（AGPL-3.0）**，這也是本 APP 採用 AGPL-3.0 的原因。
 - 轉換腳本：`tools/ml/convert_metdetpy.py`（說明見 `tools/ml/README.md`）。
-- 授權全文：`app/src/main/assets/licenses/MetDetPy-LICENSE.txt`。
+- 授權全文：`app/src/main/assets/licenses/AGPL-3.0.txt`、`app/src/main/assets/licenses/MetDetPy-LICENSE.txt`。
+
+### AI 判斷流程
+
+傳統偵測找到候選後，依序：
+
+1. 以候選前後各 250 ms 疊加出 960 寬灰階圖。
+2. MobileNet 背景過濾：背景機率 ≥ 0.47 即否決。
+3. YOLO 單尺度推論；與候選外框相交的最高分框類別為 METEOR，且分數 ≥ AI 門檻（預設 0.25）才判為流星。
+4. 候選洪水防護：10 秒內超過 6 個候選，或外框長邊超過畫面寬 60%（多半是鏡頭移動或雲），直接否決並略過 YOLO。
+5. YOLO 在單一背景執行緒執行（佇列上限 16）。佇列滿、複查逾時（60 秒）或沒有疊加影像的候選標為「未判斷」，一律保存。
+6. YOLO 模型載入失敗時，退回只用 MobileNet（流星機率 ≥ 0.4）。
+
+片段 JSON 的事件會記錄 `ml_score`（YOLO 分數）、`recheck_class`、`p_background`、`reject_reason`（`background`、`yolo_no_box`、`yolo_other_class`、`low_score`、`flood`、`queue_full`、`model_missing`、`timeout`、`no_stack`，通過為 null）。原因只在片段有存檔時才會寫入 JSON。
 
 ## 已知限制
 
 - 手機在 30 fps 下單張曝光最長約 1/30 秒，只拍得到較亮的流星；拉長曝光會降低幀率。
-- 第一版沒有附模型，候選事件（含飛機、雜訊）都會保存，需實拍標註後訓練模型改善。
+- 鏡頭移動或大量雲層會產生大量候選；洪水防護會略過 AI 並否決，但不會讓 APP 當機或丟影格。
 - 預覽為灰階低解析度（來自分析影格）。
 - 重新安裝 APP 後，舊片段仍在相簿，但 APP 內列表看不到。
