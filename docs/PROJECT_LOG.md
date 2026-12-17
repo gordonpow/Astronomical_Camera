@@ -16,6 +16,7 @@
 
 ### 已發布
 
+- v0.3.3（commit `d5a5c7a`、`0873649`，tag `v0.3.3`）：更新改紅點提示、橫版模式（含轉向預覽修正）、設定分層選單、影片分析只列 AI 流星。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.3
 - v0.3.2（commit `0fade90`、`8a80227`，tag `v0.3.2`）：預覽播放器改用 Media3 ExoPlayer、全螢幕播放。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.2
 - v0.3.1（commit `9a67347`、`65290fd`、`a2eb831`，tag `v0.3.1`）：影片分頁事件片段預覽、相機參數預設全自動。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.1
 - v0.3.0（commit `36079c1`、`c1de3df`、`f4c9dfa`，tag `v0.3.0`）：預覽方向修正、分段錄影、片段預覽、偵測門檻、YOLO 複查、AGPL-3.0。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.0
@@ -23,6 +24,10 @@
 - **v0.1.0 預覽版**（2026-12-16，commit `1678722`）：下方所列全部功能。GitHub Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.1.0（附 debug APK，標為 pre-release）。
 
 ### 已實作未 commit
+
+（無）
+
+### v0.3.3 包含的內容
 
 - **更新提醒改為紅點**（2026-12-17，`docs/work/update-badge/`）：不再彈出更新對話框。有新版且未略過時，底部導覽列「設定」與設定頁更新區顯示紅點；設定頁更新卡片顯示新版說明、「更新」「略過此版本」，下載進度、需要權限、簽章不同、失敗都在卡片內處理（`UpdatePanel.kt`，刪除 `UpdateDialog.kt`）。需要處理的安裝狀況即使已略過也顯示紅點。規格經 Sonnet 審查（8 項全採用）。單元測試、lint 0 Error 通過；未實機驗證。
 - **影片分析只列 AI 判為流星的事件**（2026-12-17，精簡流程）：`VideoScanController.listedEvents` 只保留 `accepted == true`（沒有模型時的未判斷也保留）；標頭「候選」改用分析報告總數；無結果時顯示「AI 沒有偵測到流星」。新增單元測試；測試、lint 0 Error 通過。
@@ -159,3 +164,4 @@
 - **使用者要求橫版模式（開啟自動旋轉時手機放橫就用橫版）**：使用者回報轉橫後預覽高機率顯示「尚無預覽畫面」；選定全部分頁＋側邊導覽、偵測中鎖定方向。Explore 子代理找出根因（相機執行緒停止時清空佇列）。規格經 Sonnet 審查（9 項全採用）。
 - **使用者要求設定採用樹狀分層選單**：選定點進子頁形式。規格經 Haiku 審查（採用 7 項，不採用移除更新卡片內紅點）。
 - **使用者要求影片分析只輸出 AI 有偵測到的**：已實作（見上）。
+- **使用者要求發布 v0.3.3**：commit `d5a5c7a`（四項功能，因 `MainActivity.kt`、`strings.xml` 交織合為一個）、`0873649`（版本號）推到 `main`；建立 v0.3.3 正式版（Latest），附 `MeteorCam-v0.3.3.apk`（169 MB，`CN=MeteorCam` 簽章，GitHub digest 與本機 SHA-256 一致）。v0.3.2 以前的版本仍會以舊的對話框提示這次更新。四項功能未實機驗證。
