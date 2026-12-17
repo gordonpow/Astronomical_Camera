@@ -16,7 +16,7 @@
 
 ### 已發布
 
-- v0.3.2（commit `0fade90`、版本號 commit，tag `v0.3.2`）：預覽播放器改用 Media3 ExoPlayer、全螢幕播放。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.2
+- v0.3.2（commit `0fade90`、`8a80227`，tag `v0.3.2`）：預覽播放器改用 Media3 ExoPlayer、全螢幕播放。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.2
 - v0.3.1（commit `9a67347`、`65290fd`、`a2eb831`，tag `v0.3.1`）：影片分頁事件片段預覽、相機參數預設全自動。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.1
 - v0.3.0（commit `36079c1`、`c1de3df`、`f4c9dfa`，tag `v0.3.0`）：預覽方向修正、分段錄影、片段預覽、偵測門檻、YOLO 複查、AGPL-3.0。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.3.0
 - v0.2.0（commit `f289eb5`、`d911b48`，tag `v0.2.0`）：影片匯入偵測、相機專業模式、APP 內自動更新；正式金鑰簽章。Release：https://github.com/gordonpow/Astronomical_Camera/releases/tag/v0.2.0
@@ -150,3 +150,4 @@
 ### 2026-12-17
 
 - **使用者回報影片分頁的預覽片段按播放沒反應，希望像一般影片播放器**：推測原因為 `VideoView`（`SurfaceView`）放在 `Dialog` 中不顯示，以及範圍輪詢一直拉回起點。使用者選擇改用 Media3 ExoPlayer 並加全螢幕。規格經 Sonnet 子代理審查（採用 5 項；不採用加 `configChanges`，因相機預覽旋轉角度在組合時讀取；不採用「進度條用原始座標」，查證 1.11.1 原始碼用 `getX`／`getY`），由 Sonnet 子代理實作；單元測試、建置、lint 通過，待使用者實機測試。
+- **使用者要求發布 v0.3.2**：commit `0fade90`（播放器改版）、`8a80227`（版本號）推到 `main`；建立 v0.3.2 正式版（Latest），附 `MeteorCam-v0.3.2.apk`（169 MB，`CN=MeteorCam` 簽章，GitHub digest 與本機 SHA-256 一致），`releases/latest` 已可取得。播放器仍未實機驗證。
