@@ -65,7 +65,16 @@
     <string name="settings_analysis_width">分析寬度（像素）</string>
     <string name="settings_collect_training">收集訓練資料</string>
     <string name="settings_developer_mode">開發者模式（顯示離線測試）</string>
-    <string name="settings_model_section">分類模型</string>
+    <string name="settings_cat_camera">相機</string>
+    <string name="settings_cat_recording">錄影與片段</string>
+    <string name="settings_cat_detection">偵測</string>
+    <string name="settings_cat_update">更新</string>
+    <string name="settings_cat_model">AI 模型</string>
+    <string name="settings_cat_other">其他</string>
+    <string name="settings_summary_recording">分段 %1$d 分鐘｜前 %2$d 秒／後 %3$d 秒</string>
+    <string name="settings_summary_detection">分析寬度 %1$d｜AI 門檻 %2$.2f</string>
+    <string name="settings_summary_other">開發者模式：%1$s</string>
+    <string name="settings_back">‹ 返回</string>
     <string name="settings_yolo_loaded">YOLO：已載入</string>
     <string name="settings_yolo_missing">YOLO：未載入（%1$s）；改用 MobileNet 單獨判斷</string>
     <string name="settings_yolo_no_reason">找不到模型</string>
@@ -155,7 +164,7 @@
     <string name="video_status_done">完成｜候選 %1$d／AI 流星 %2$d</string>
     <string name="video_status_failed">失敗：%1$s</string>
     <string name="video_status_cancelled">已取消</string>
-    <string name="video_no_candidates">沒有偵測到流星候選</string>
+    <string name="video_no_candidates">AI 沒有偵測到流星</string>
     <string name="video_event_line">開始 %1$s／持續 %2$d ms</string>
     <string name="video_ai_meteor">AI：流星 %1$.2f</string>
     <string name="video_ai_rejected">AI：否決 %1$.2f</string>
@@ -209,24 +218,20 @@
 
     <!-- 自動更新 -->
     <string name="update_available_title">有新版本 v%1$s</string>
-    <string name="update_current_version">目前版本 %1$s</string>
     <string name="update_download_size">下載大小約 %1$.1f MB</string>
     <string name="update_action_update">更新</string>
-    <string name="update_action_later">稍後</string>
     <string name="update_action_skip">略過此版本</string>
+    <string name="update_skipped_note">已略過此版本，不再顯示紅點</string>
+    <string name="update_preparing">準備安裝…</string>
     <string name="update_downloading">下載更新中</string>
-    <string name="update_installing_title">已開啟安裝畫面</string>
     <string name="update_installing_text">請在系統安裝畫面完成更新。若畫面已關閉，可按「重新安裝」。</string>
     <string name="update_reinstall">重新安裝</string>
     <string name="update_close">關閉</string>
     <string name="update_failed_title">更新失敗</string>
-    <string name="update_permission_title">需要允許安裝</string>
     <string name="update_permission_text">更新需要由本 APP 開啟系統安裝畫面，請在設定中允許「安裝不明應用程式」，返回後會繼續安裝。</string>
     <string name="update_go_settings">前往設定</string>
-    <string name="update_signature_title">無法直接更新</string>
     <string name="update_signature_text">新版的簽章與目前安裝的不同，無法直接更新。請先解除安裝目前版本，再安裝新版（片段檔案不受影響）。</string>
     <string name="update_open_page">開啟下載頁</string>
-    <string name="update_section_title">更新</string>
     <string name="update_settings_current">目前版本：%1$s</string>
     <string name="update_settings_last_check">上次檢查：%1$s</string>
     <string name="update_never_checked">尚未檢查</string>

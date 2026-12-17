@@ -40,7 +40,7 @@ class MeteorApp : Application() {
         trainingStore = TrainingSampleStore(this)
         engine = MeteorEngine(this, settingsRepository, trainingStore)
         videoScan = VideoScanController(this, engine, settingsRepository)
-        updateManager = UpdateManager(this, engine, settingsRepository)
+        updateManager = UpdateManager(this, settingsRepository)
     }
 
     private fun createNotificationChannels() {

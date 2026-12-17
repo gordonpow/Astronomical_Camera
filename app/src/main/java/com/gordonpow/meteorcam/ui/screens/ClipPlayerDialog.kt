@@ -2,6 +2,8 @@ package com.gordonpow.meteorcam.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,7 +39,8 @@ fun ClipPlayerDialog(item: ClipItem, onOpenExternal: () -> Unit, onDismiss: () -
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp), shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.padding(12.dp)) {
+            // 橫向時內容可能超出螢幕高度，允許捲動以保持控制列可見
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
                 VideoPlayerPane(item.uri, null, null, stringResource(R.string.clips_player_error))
                 val ai = aiResultOf(item.metadata)
                 Text(item.fileName, style = MaterialTheme.typography.bodyMedium)

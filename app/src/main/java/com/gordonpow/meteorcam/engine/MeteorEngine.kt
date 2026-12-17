@@ -194,6 +194,9 @@ class MeteorEngine(
     private val sessionActive = AtomicBoolean(false)
     @Volatile private var detecting = false
     @Volatile private var previewWanted = false
+
+    /** 最近一次相機狀態（CameraController.state 是 private，只能由回呼記錄）。 */
+    @Volatile private var lastCameraState: CameraState = CameraState.Closed
     @Volatile private var wallOffsetMs = System.currentTimeMillis()
 
     // ---- 偵測工作階段資源 ----
@@ -259,6 +262,8 @@ class MeteorEngine(
         scope.launch(controlDispatcher) {
             control.withLock {
                 if (sessionActive.get()) return@withLock
+                // 旋轉重建等情況下相機已開或正在開，不重複 openDevice()。
+                if (shouldSkipStartPreview(previewWanted, sessionActive.get(), lastCameraState)) return@withLock
                 val s = settingsRepository.settings.first()
                 settings = s
                 resetPipeline()
@@ -630,6 +635,7 @@ class MeteorEngine(
     }
 
     private fun handleCameraState(state: CameraState) {
+        lastCameraState = state
         publishSessionStatus(state is CameraState.Running)
         when (state) {
             is CameraState.Running -> when {

@@ -108,28 +108,23 @@ private fun splitVersion(v: String): Pair<List<Long>, String?> {
     return core.split('.').map { it.trim().toLongOrNull() ?: 0L } to pre
 }
 
-enum class PromptDecision { SHOW, NONE }
+/** [version] 是否比 [currentVersion] 新。 */
+fun isNewer(version: String, currentVersion: String): Boolean = compareVersions(version, currentVersion) > 0
 
 /**
- * 決定是否跳出更新對話框。
- * - [release] 為 null 或不比 [currentVersion] 新 → NONE。
- * - [manual] → SHOW（忽略略過與稍後；偵測中也顯示）。
- * - 自動：偵測中、已略過、本次已稍後 → NONE；否則 SHOW。
+ * 是否顯示更新紅點。
+ * - [needsAction]（需要權限、簽章不同、失敗）為 true 時一律顯示，引導使用者回設定頁處理。
+ * - 否則 [available] 比 [currentVersion] 新，且不是已略過的版本才顯示；[skippedVersion] 為空字串時不視為略過。
  */
-fun shouldPrompt(
-    release: ReleaseInfo?,
+fun shouldShowBadge(
+    available: ReleaseInfo?,
     currentVersion: String,
     skippedVersion: String,
-    snoozedVersion: String?,
-    detecting: Boolean,
-    manual: Boolean,
-): PromptDecision {
-    if (release == null || compareVersions(release.version, currentVersion) <= 0) return PromptDecision.NONE
-    if (manual) return PromptDecision.SHOW
-    if (detecting) return PromptDecision.NONE
-    val v = normalizeVersion(release.version)
-    if (v == normalizeVersion(skippedVersion) || v == snoozedVersion?.let(::normalizeVersion)) return PromptDecision.NONE
-    return PromptDecision.SHOW
+    needsAction: Boolean = false,
+): Boolean {
+    if (needsAction) return true
+    if (available == null || !isNewer(available.version, currentVersion)) return false
+    return normalizeVersion(available.version) != normalizeVersion(skippedVersion)
 }
 
 const val MIN_PAUSE_MS = 60_000L

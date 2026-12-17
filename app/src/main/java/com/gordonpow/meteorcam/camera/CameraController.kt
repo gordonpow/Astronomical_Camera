@@ -290,7 +290,7 @@ class CameraController(
 
     private fun stopInternal() {
         generation++
-        handler.removeCallbacksAndMessages(null)
+        // 不清空整個佇列：stop 之後才排入的 start 必須保留（旋轉重建時舊 onStop 與新 onStart 會連續排入）。
         closeAll()
         setState(CameraState.Closed)
     }
@@ -741,6 +741,7 @@ class CameraController(
 
     /** 執行中的失敗：DETECTING 以 2、4、8 秒退避重連；PREVIEW 直接 Error。 */
     private fun onRuntimeFailure(message: String) {
+        Log.w(TAG, "執行中失敗：$message（mode=$mode，重連次數=$reconnectAttempt）")
         if (mode != CameraMode.DETECTING || reconnectAttempt >= BACKOFF_MS.size) {
             fail(message)
             return
@@ -757,6 +758,7 @@ class CameraController(
     }
 
     private fun fail(message: String) {
+        Log.w(TAG, "相機失敗：$message（mode=$mode）")
         generation++
         closeAll()
         setState(CameraState.Error(message))

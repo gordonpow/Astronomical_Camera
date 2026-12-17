@@ -1,9 +1,6 @@
 package com.gordonpow.meteorcam.ui.screens
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
-import android.app.Activity
 import android.net.Uri
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -17,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,9 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.gordonpow.meteorcam.R
 import com.gordonpow.meteorcam.offline.clipRange
+import com.gordonpow.meteorcam.ui.OrientationLock
 
 /** 預覽範圍（毫秒）：事件前後各加 pre／post 秒，夾在 [0, 影片長度]；長度 <= 0 視為未知。 */
 fun previewRangeMs(startSec: Double, endSec: Double, preSeconds: Int, postSeconds: Int, durationUs: Long): LongRange {
@@ -111,18 +112,23 @@ fun VideoPlayerPane(uri: Uri, rangeStartMs: Long?, rangeEndMs: Long?, errorText:
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-            factory = { ctx -> inflatePlayerView(ctx) },
-            update = { view ->
-                // 全螢幕時播放器交給全螢幕畫面
-                view.player = if (fullscreen) null else player
-                configurePlayerView(view, failed, fullscreen) { fullscreen = it }
-            },
-        )
-        if (failed) {
-            Text(errorText, color = Color.White, modifier = Modifier.align(Alignment.Center))
+    // 播放區高度上限為螢幕高度的 55%（橫向時避免 16:9 全寬超出螢幕）；直向時 16:9 高度本來就較小，不受影響
+    val maxPlayerHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
+    BoxWithConstraints(Modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+        val playerWidth = minOf(maxWidth, maxPlayerHeight * (16f / 9f))
+        Box(Modifier.width(playerWidth).aspectRatio(16f / 9f).background(Color.Black)) {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                factory = { ctx -> inflatePlayerView(ctx) },
+                update = { view ->
+                    // 全螢幕時播放器交給全螢幕畫面
+                    view.player = if (fullscreen) null else player
+                    configurePlayerView(view, failed, fullscreen) { fullscreen = it }
+                },
+            )
+            if (failed) {
+                Text(errorText, color = Color.White, modifier = Modifier.align(Alignment.Center))
+            }
         }
     }
 
@@ -144,15 +150,10 @@ private fun FullscreenPlayerDialog(
     errorText: String,
     onFullscreenChange: (Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
-    // 鎖定目前方向，避免轉手機時 Activity 重建（MainActivity 沒有 configChanges）；離開時還原
+    // 全螢幕期間由 MainActivity 依計數鎖定方向（避免轉手機時 Activity 重建）；離開時釋放
     DisposableEffect(Unit) {
-        val activity = context.findActivity()
-        val saved = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        onDispose {
-            if (saved != null) activity.requestedOrientation = saved
-        }
+        OrientationLock.acquire()
+        onDispose { OrientationLock.release() }
     }
     Dialog(
         onDismissRequest = { onFullscreenChange(false) },
@@ -216,12 +217,6 @@ private fun configurePlayerView(view: PlayerView, failed: Boolean, fullscreen: B
     view.setShowSubtitleButton(false)
     view.setFullscreenButtonClickListener(if (failed) null else PlayerView.FullscreenButtonClickListener { onFullscreenChange(it) })
     view.setFullscreenButtonState(fullscreen)
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 private const val SEEK_INCREMENT_MS = 2_000L

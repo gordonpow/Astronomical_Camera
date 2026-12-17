@@ -1,8 +1,21 @@
 package com.gordonpow.meteorcam.ui.screens
 
 import android.net.Uri
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -11,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -30,6 +44,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +60,9 @@ import com.gordonpow.meteorcam.detect.ModelSource
 import com.gordonpow.meteorcam.engine.MeteorEngine
 import com.gordonpow.meteorcam.settings.AppSettings
 import com.gordonpow.meteorcam.settings.SettingsRepository
+import com.gordonpow.meteorcam.ui.UpdatePanel
+import com.gordonpow.meteorcam.update.DownloadState
+import com.gordonpow.meteorcam.update.shouldShowBadge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,65 +103,135 @@ fun SettingsScreen(repo: SettingsRepository, engine: MeteorEngine) {
         }
     }
 
+    val manager = (context.applicationContext as MeteorApp).updateManager
+    val updateState by manager.state.collectAsState()
+    val showUpdateBadge = shouldShowBadge(
+        updateState.available, manager.currentVersion, settings.skippedVersion,
+        needsAction = updateState.installIssue != null || updateState.download is DownloadState.Failed,
+    )
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var categoryName by rememberSaveable { mutableStateOf(SettingsCategory.CAMERA.name) }
+    var inDetail by rememberSaveable { mutableStateOf(false) }
+    val category = SettingsCategory.valueOf(categoryName)
+
+    // 直向子頁按返回鍵回到分類清單；橫向沒有子頁，不攔截
+    BackHandler(enabled = !landscape && inDetail) { inDetail = false }
+
+    val camera = cameraSummary(settings)
+    val onText = stringResource(R.string.pro_on)
+    val offText = stringResource(R.string.pro_off)
+    val summaries = SettingsCategory.entries.associateWith { c ->
+        when (c) {
+            SettingsCategory.CAMERA -> camera
+            SettingsCategory.RECORDING -> stringResource(
+                R.string.settings_summary_recording, settings.segmentMinutes, settings.preSeconds, settings.postSeconds,
+            )
+            SettingsCategory.DETECTION -> stringResource(
+                R.string.settings_summary_detection, settings.analysisWidth, settings.aiThreshold,
+            )
+            SettingsCategory.UPDATE -> {
+                val v = updateState.target ?: updateState.available
+                if (v != null) {
+                    stringResource(R.string.update_available_title, v.version)
+                } else {
+                    stringResource(R.string.update_settings_current, manager.currentVersion)
+                }
+            }
+            SettingsCategory.MODEL -> stringResource(if (status.modelAvailable) R.string.model_loaded else R.string.model_missing)
+            SettingsCategory.OTHER -> stringResource(R.string.settings_summary_other, if (settings.developerMode) onText else offText)
+        }
+    }
+
+    val categoryList: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.verticalScroll(rememberScrollState())) {
+            SettingsCategory.entries.forEach { c ->
+                SettingsCategoryRow(
+                    title = stringResource(c.title),
+                    summary = summaries.getValue(c),
+                    showBadge = c == SettingsCategory.UPDATE && showUpdateBadge,
+                    selected = landscape && c == category,
+                    onClick = {
+                        categoryName = c.name
+                        if (!landscape) inDetail = true
+                    },
+                )
+                HorizontalDivider()
+            }
+        }
+    }
+    val detail: @Composable (Modifier, Boolean) -> Unit = { modifier, showBack ->
+        Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showBack) {
+                    TextButton(onClick = { inDetail = false }) { Text(stringResource(R.string.settings_back)) }
+                }
+                Text(stringResource(category.title), style = MaterialTheme.typography.titleLarge)
+            }
+            when (category) {
+                SettingsCategory.CAMERA -> CameraSection(settings, caps)
+                SettingsCategory.RECORDING -> RecordingSection(settings, ::update)
+                SettingsCategory.DETECTION -> DetectionSection(settings, ::update)
+                SettingsCategory.UPDATE -> UpdateSection(settings.autoUpdateCheck, settings.skippedVersion) { v ->
+                    update { it.copy(autoUpdateCheck = v) }
+                }
+                SettingsCategory.MODEL -> ModelSection(status) { importLauncher.launch(arrayOf("*/*")) }
+                SettingsCategory.OTHER -> OtherSection(settings, ::update) { showLicense = true }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-        ) {
-            CameraSection(settings, caps)
-            RecordingSection(settings, ::update)
-            DetectionSection(settings, ::update)
-            UpdateSection(settings.autoUpdateCheck) { v -> update { it.copy(autoUpdateCheck = v) } }
-            SwitchRow(stringResource(R.string.settings_collect_training), settings.collectTrainingData) { v ->
-                update { it.copy(collectTrainingData = v) }
+        if (landscape) {
+            Row(Modifier.padding(padding).fillMaxSize()) {
+                categoryList(Modifier.width(240.dp).fillMaxHeight())
+                detail(Modifier.weight(1f).fillMaxHeight(), false)
             }
-            SwitchRow(stringResource(R.string.settings_developer_mode), settings.developerMode) { v ->
-                update { it.copy(developerMode = v) }
-            }
-            Text(
-                stringResource(R.string.settings_model_section),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-            Text(stringResource(if (status.modelAvailable) R.string.model_loaded else R.string.model_missing))
-            Text(
-                if (status.yoloAvailable) {
-                    stringResource(R.string.settings_yolo_loaded)
-                } else {
-                    stringResource(R.string.settings_yolo_missing, status.yoloError ?: stringResource(R.string.settings_yolo_no_reason))
-                },
-                color = if (status.yoloAvailable) Color.Unspecified else MaterialTheme.colorScheme.error,
-            )
-            Text(
-                stringResource(
-                    when (status.modelSource) {
-                        ModelSource.BUNDLED -> R.string.settings_model_source_bundled
-                        ModelSource.IMPORTED -> R.string.settings_model_source_imported
-                        ModelSource.NONE -> R.string.settings_model_source_none
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            status.modelError?.let {
-                Text(
-                    stringResource(R.string.settings_model_error, it),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Text(stringResource(R.string.settings_import_model_hint), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 8.dp)) {
-                Text(stringResource(R.string.settings_import_model))
-            }
-            TextButton(onClick = { showLicense = true }) {
-                Text(stringResource(R.string.settings_license_button))
-            }
+        } else if (inDetail) {
+            detail(Modifier.padding(padding).fillMaxSize(), true)
+        } else {
+            categoryList(Modifier.padding(padding).fillMaxSize())
         }
     }
     if (showLicense) LicenseDialog { showLicense = false }
+}
+
+private enum class SettingsCategory(@StringRes val title: Int) {
+    CAMERA(R.string.settings_cat_camera),
+    RECORDING(R.string.settings_cat_recording),
+    DETECTION(R.string.settings_cat_detection),
+    UPDATE(R.string.settings_cat_update),
+    MODEL(R.string.settings_cat_model),
+    OTHER(R.string.settings_cat_other),
+}
+
+@Composable
+private fun SettingsCategoryRow(title: String, summary: String, showBadge: Boolean, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (showBadge) Badge()
+        Text("›", style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable
@@ -176,8 +264,7 @@ private fun LicenseDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun CameraSection(s: AppSettings, caps: CameraCapabilities?) {
-    // 曝光、白平衡、對焦、FPS、HDR 都改到相機頁調整，這裡只顯示目前值
+private fun cameraSummary(s: AppSettings): String {
     val auto = stringResource(R.string.pro_auto)
     val shutter = if (s.shutterAuto) auto else CameraMath.shutterLabel(s.exposureTimeNs)
     val iso = if (s.isoAuto) auto else "ISO ${s.iso}"
@@ -188,7 +275,13 @@ private fun CameraSection(s: AppSettings, caps: CameraCapabilities?) {
     }
     val focus = if (s.focusAuto) auto else CameraMath.focusLabel(s.focusDiopters)
     val hdr = stringResource(if (s.hdr) R.string.pro_on else R.string.pro_off)
-    Text(stringResource(R.string.pro_summary, shutter, iso, wb, focus, s.fps, hdr))
+    return stringResource(R.string.pro_summary, shutter, iso, wb, focus, s.fps, hdr)
+}
+
+@Composable
+private fun CameraSection(s: AppSettings, caps: CameraCapabilities?) {
+    // 曝光、白平衡、對焦、FPS、HDR 都改到相機頁調整，這裡只顯示目前值
+    Text(cameraSummary(s))
     Text(
         stringResource(R.string.pro_adjust_on_camera_page),
         style = MaterialTheme.typography.bodySmall,
@@ -276,14 +369,10 @@ private fun DetectionSection(s: AppSettings, update: ((AppSettings) -> AppSettin
 }
 
 @Composable
-private fun UpdateSection(autoCheck: Boolean, onAutoCheckChange: (Boolean) -> Unit) {
+private fun UpdateSection(autoCheck: Boolean, skippedVersion: String, onAutoCheckChange: (Boolean) -> Unit) {
     val manager = (LocalContext.current.applicationContext as MeteorApp).updateManager
     val st by manager.state.collectAsState()
-    Text(
-        stringResource(R.string.update_section_title),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 16.dp),
-    )
+    UpdatePanel(manager, skippedVersion)
     Text(stringResource(R.string.update_settings_current, manager.currentVersion))
     val last = if (st.lastCheckMillis == 0L) {
         stringResource(R.string.update_never_checked)
@@ -303,4 +392,51 @@ private fun UpdateSection(autoCheck: Boolean, onAutoCheckChange: (Boolean) -> Un
     }
     st.manualResult?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     SwitchRow(stringResource(R.string.update_auto_check), autoCheck, onChange = onAutoCheckChange)
+}
+
+@Composable
+private fun ModelSection(status: com.gordonpow.meteorcam.engine.EngineStatus, onImport: () -> Unit) {
+    Text(stringResource(if (status.modelAvailable) R.string.model_loaded else R.string.model_missing))
+    Text(
+        if (status.yoloAvailable) {
+            stringResource(R.string.settings_yolo_loaded)
+        } else {
+            stringResource(R.string.settings_yolo_missing, status.yoloError ?: stringResource(R.string.settings_yolo_no_reason))
+        },
+        color = if (status.yoloAvailable) Color.Unspecified else MaterialTheme.colorScheme.error,
+    )
+    Text(
+        stringResource(
+            when (status.modelSource) {
+                ModelSource.BUNDLED -> R.string.settings_model_source_bundled
+                ModelSource.IMPORTED -> R.string.settings_model_source_imported
+                ModelSource.NONE -> R.string.settings_model_source_none
+            },
+        ),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    status.modelError?.let {
+        Text(
+            stringResource(R.string.settings_model_error, it),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    Text(stringResource(R.string.settings_import_model_hint), style = MaterialTheme.typography.bodySmall)
+    Button(onClick = onImport, modifier = Modifier.padding(top = 8.dp)) {
+        Text(stringResource(R.string.settings_import_model))
+    }
+}
+
+@Composable
+private fun OtherSection(s: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit, onShowLicense: () -> Unit) {
+    SwitchRow(stringResource(R.string.settings_collect_training), s.collectTrainingData) { v ->
+        update { it.copy(collectTrainingData = v) }
+    }
+    SwitchRow(stringResource(R.string.settings_developer_mode), s.developerMode) { v ->
+        update { it.copy(developerMode = v) }
+    }
+    TextButton(onClick = onShowLicense) {
+        Text(stringResource(R.string.settings_license_button))
+    }
 }

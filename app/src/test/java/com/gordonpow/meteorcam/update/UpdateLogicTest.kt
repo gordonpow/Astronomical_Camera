@@ -1,6 +1,7 @@
 package com.gordonpow.meteorcam.update
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -66,27 +67,31 @@ class UpdateLogicTest {
         assertNotNull(parseRelease(json(body = "null")))
     }
 
-    private fun decide(
-        release: ReleaseInfo?, current: String = "0.1.0", skipped: String = "", snoozed: String? = null,
-        detecting: Boolean = false, manual: Boolean = false,
-    ) = shouldPrompt(release, current, skipped, snoozed, detecting, manual)
+    private fun badge(
+        available: ReleaseInfo?, current: String = "0.1.0", skipped: String = "", needsAction: Boolean = false,
+    ) = shouldShowBadge(available, current, skipped, needsAction)
 
-    @Test fun prompt_rules() {
-        assertEquals(PromptDecision.SHOW, decide(rel("0.2.0")))
-        assertEquals(PromptDecision.NONE, decide(null))
-        assertEquals(PromptDecision.NONE, decide(rel("0.1.0")))
-        assertEquals(PromptDecision.NONE, decide(rel("0.0.9")))
-        assertEquals(PromptDecision.NONE, decide(rel("0.2.0"), skipped = "0.2.0"))
-        assertEquals(PromptDecision.NONE, decide(rel("0.2.0"), skipped = "v0.2.0"))
-        assertEquals(PromptDecision.SHOW, decide(rel("0.3.0"), skipped = "0.2.0"))
-        assertEquals(PromptDecision.NONE, decide(rel("0.2.0"), snoozed = "0.2.0"))
-        assertEquals(PromptDecision.NONE, decide(rel("0.2.0"), detecting = true))
+    @Test fun isNewer_rules() {
+        assertTrue(isNewer("0.2.0", "0.1.0"))
+        assertFalse(isNewer("0.1.0", "0.1.0"))
+        assertFalse(isNewer("v0.1.0", "0.1.0"))
+        assertFalse(isNewer("0.0.9", "0.1.0"))
     }
 
-    @Test fun prompt_manualIgnoresSkipSnoozeDetecting() {
-        assertEquals(PromptDecision.SHOW, decide(rel("0.2.0"), skipped = "0.2.0", snoozed = "0.2.0", detecting = true, manual = true))
-        assertEquals(PromptDecision.NONE, decide(rel("0.1.0"), manual = true))
-        assertEquals(PromptDecision.NONE, decide(null, manual = true))
+    @Test fun badge_rules() {
+        assertTrue(badge(rel("0.2.0")))
+        assertFalse(badge(null))
+        assertFalse(badge(rel("0.1.0")))
+        assertFalse(badge(rel("0.0.9")))
+        assertFalse(badge(rel("0.2.0"), skipped = "0.2.0"))
+        assertFalse(badge(rel("0.2.0"), skipped = "v0.2.0"))
+        assertTrue(badge(rel("0.3.0"), skipped = "0.2.0"))
+        assertTrue(badge(rel("0.2.0"), skipped = ""))
+    }
+
+    @Test fun badge_needsActionAlwaysShows() {
+        assertTrue(badge(null, needsAction = true))
+        assertTrue(badge(rel("0.2.0"), skipped = "0.2.0", needsAction = true))
     }
 
     @Test fun rateLimit_pause() {

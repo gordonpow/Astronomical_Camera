@@ -2,8 +2,6 @@ package com.gordonpow.meteorcam.update
 
 import android.content.Context
 import com.gordonpow.meteorcam.MeteorApp
-import com.gordonpow.meteorcam.engine.EngineMode
-import com.gordonpow.meteorcam.engine.MeteorEngine
 import com.gordonpow.meteorcam.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,8 +42,10 @@ data class UpdateUiState(
     val lastCheckMillis: Long = 0,
     val lastError: String? = null,
     val checking: Boolean = false,
-    /** 不為 null 時顯示更新提醒對話框。 */
-    val prompt: ReleaseInfo? = null,
+    /** 快取的最新版比目前版本新時不為 null（不論是否略過、是否正在下載）；設定頁據此顯示更新卡片。 */
+    val available: ReleaseInfo? = null,
+    /** 使用者按下更新時鎖定的版本；下載與安裝畫面用它，關閉下載後清除。 */
+    val target: ReleaseInfo? = null,
     /** 「已是最新版本」或失敗原因（設定頁顯示）。 */
     val manualResult: String? = null,
     val download: DownloadState = DownloadState.Idle,
@@ -62,7 +62,6 @@ private data class Cache(val etag: String? = null, val release: ReleaseInfo? = n
  */
 class UpdateManager(
     private val app: MeteorApp,
-    private val engine: MeteorEngine,
     private val settings: SettingsRepository,
     private val checker: UpdateChecker = UpdateChecker(),
 ) {
@@ -73,7 +72,6 @@ class UpdateManager(
     private val checkMutex = Mutex()
     private var cache = Cache()
     private var pausedUntil = 0L
-    private var snoozedVersion: String? = null
     private var downloadJob: Job? = null
     @Volatile private var activeConn: HttpURLConnection? = null
     private var resumeInstallAfterPermission = false
@@ -88,19 +86,6 @@ class UpdateManager(
         scope.launch(Dispatchers.IO) {
             updatesDir.listFiles()?.filter { it.name.endsWith(".part") }?.forEach { it.delete() }
         }
-        scope.launch {
-            var wasDetecting = isDetecting()
-            engine.status.collect { st ->
-                val now = st.mode == EngineMode.DETECTING || st.mode == EngineMode.RECONNECTING
-                if (wasDetecting && !now) maybePromptFromCache()
-                wasDetecting = now
-            }
-        }
-    }
-
-    private fun isDetecting(): Boolean {
-        val mode = engine.status.value.mode
-        return mode == EngineMode.DETECTING || mode == EngineMode.RECONNECTING
     }
 
     /** 由 MainActivity 在 STARTED 期間呼叫；離開 STARTED 時協程被取消，迴圈自然停止。 */
@@ -166,46 +151,28 @@ class UpdateManager(
         }
     }
 
-    /** 依快取的 release 判斷是否提醒；手動檢查沒有新版時寫入「已是最新版本」。 */
-    private suspend fun evaluate(manual: Boolean) {
-        val release = cache.release
-        val skipped = settings.settings.first().skippedVersion
-        val decision = shouldPrompt(release, currentVersion, skipped, snoozedVersion, isDetecting(), manual)
+    /** 依快取的 release 更新 [UpdateUiState.available]；手動檢查沒有新版時寫入「已是最新版本」。 */
+    private fun evaluate(manual: Boolean) {
+        val available = cache.release?.takeIf { isNewer(it.version, currentVersion) }
         _state.update { st ->
-            val busy = st.download !is DownloadState.Idle && st.download !is DownloadState.Failed
             when {
-                decision == PromptDecision.SHOW && !busy -> st.copy(prompt = release)
-                decision == PromptDecision.NONE && manual -> st.copy(manualResult = "已是最新版本")
-                else -> st
+                available != null -> st.copy(available = available, manualResult = null)
+                manual -> st.copy(available = null, manualResult = "已是最新版本")
+                else -> st.copy(available = null)
             }
         }
     }
 
-    private fun maybePromptFromCache() {
-        scope.launch {
-            if (_state.value.prompt == null) evaluate(manual = false)
-        }
-    }
-
-    fun snooze() {
-        val p = _state.value.prompt ?: return
-        snoozedVersion = normalizeVersion(p.version)
-        _state.update { it.copy(prompt = null) }
-    }
-
     fun skip() {
-        val p = _state.value.prompt ?: return
-        _state.update { it.copy(prompt = null) }
+        val p = _state.value.available ?: return
         scope.launch { settings.update { it.copy(skippedVersion = normalizeVersion(p.version)) } }
     }
-
-    fun dismissPrompt() = snooze()
 
     // ---- 下載 ----
 
     fun startDownload() {
-        val release = _state.value.prompt ?: return
-        _state.update { it.copy(prompt = null, download = DownloadState.Running(0f), installIssue = null) }
+        val release = _state.value.available ?: return
+        _state.update { it.copy(target = release, download = DownloadState.Running(0f), installIssue = null) }
         downloadJob = scope.launch {
             val target = File(updatesDir, "MeteorCam-${release.version}.apk")
             val part = File(updatesDir, "MeteorCam-${release.version}.apk.part")
@@ -214,7 +181,7 @@ class UpdateManager(
                 _state.update { it.copy(download = DownloadState.Ready(target, release)) }
             } catch (e: CancellationException) {
                 withContext(kotlinx.coroutines.NonCancellable) { part.delete() }
-                _state.update { it.copy(download = DownloadState.Idle) }
+                _state.update { it.copy(download = DownloadState.Idle, target = null) }
                 throw e
             } catch (e: DownloadException) {
                 part.delete()
@@ -360,10 +327,10 @@ class UpdateManager(
         if (_state.value.download is DownloadState.Ready) install(context)
     }
 
-    /** 關閉下載或安裝相關的對話框，回到閒置。 */
+    /** 關閉下載或安裝相關的提示，回到閒置並清除 [UpdateUiState.target]。 */
     fun dismissDownload() {
         resumeInstallAfterPermission = false
-        _state.update { it.copy(download = DownloadState.Idle, installIssue = null) }
+        _state.update { it.copy(download = DownloadState.Idle, installIssue = null, target = null) }
     }
 
     fun clearManualResult() = _state.update { it.copy(manualResult = null) }

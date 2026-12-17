@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -165,7 +167,8 @@ private fun EventPreviewDialog(video: ScanVideo, ev: ScanEvent, onToggle: () -> 
     val e = ev.event
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp), shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.padding(12.dp)) {
+            // 橫向時內容可能超出螢幕高度，允許捲動以保持控制列可見
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
                 Text(stringResource(R.string.video_preview_title), style = MaterialTheme.typography.titleSmall)
                 if (s != null) {
                     val range = remember(video.key, e.id, s.preSeconds, s.postSeconds) {
@@ -209,7 +212,8 @@ private fun VideoHeader(video: ScanVideo) {
                 VideoStatus.ANALYZING -> stringResource(R.string.video_status_analyzing, (video.progress * 100).toInt())
                 VideoStatus.DONE -> {
                     val meteors = video.events.count { it.event.accepted == true && it.event.mlScore != null }
-                    stringResource(R.string.video_status_done, video.events.size, meteors)
+                    // 清單只列 AI 判為流星的事件；候選數取分析報告的總數，讓使用者知道被濾掉幾個
+                    stringResource(R.string.video_status_done, video.report?.candidateCount ?: video.events.size, meteors)
                 }
                 VideoStatus.FAILED -> stringResource(R.string.video_status_failed, video.error ?: "")
                 VideoStatus.CANCELLED -> stringResource(R.string.video_status_cancelled)

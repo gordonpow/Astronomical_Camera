@@ -61,6 +61,9 @@ data class VideoScanState(
 /** AI 判為流星（含沒有模型時的未判斷）預設勾選。 */
 fun defaultChecked(e: OfflineEvent): Boolean = e.accepted == true
 
+/** 影片分析結果只列出 AI 判為流星的事件（沒有模型時為未判斷，也列出）；AI 否決與追蹤器否決的不列出。 */
+fun listedEvents(events: List<OfflineEvent>): List<OfflineEvent> = events.filter { it.accepted == true }
+
 /**
  * 匯入影片偵測與匯出的狀態機。程序層級存活（由 [MeteorApp] 持有），切換分頁不中斷。
  * 分析與匯出不會同時進行；即時偵測開始時自動取消。
@@ -124,7 +127,7 @@ class VideoScanController(
                     if (report.error != null) {
                         updateVideo(key) { it.copy(status = VideoStatus.FAILED, error = report.error, report = report) }
                     } else {
-                        val events = report.events.filter { it.accepted != null }
+                        val events = listedEvents(report.events)
                             .map { ScanEvent(key, it, defaultChecked(it)) }
                         updateVideo(key) {
                             it.copy(status = VideoStatus.DONE, progress = 1f, report = report, events = events)
