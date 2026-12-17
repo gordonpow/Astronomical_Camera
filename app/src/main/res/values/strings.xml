@@ -96,8 +96,6 @@
     <string name="clips_delete_message">確定要刪除「%1$s」嗎？此動作無法復原。</string>
     <string name="clips_open_fail">找不到可播放的應用程式</string>
     <string name="clips_open_external">以其他 APP 開啟</string>
-    <string name="clips_player_play">播放</string>
-    <string name="clips_player_pause">暫停</string>
     <string name="clips_player_close">關閉</string>
     <string name="clips_player_error">無法播放這個片段</string>
     <string name="clips_deleted">已刪除</string>
